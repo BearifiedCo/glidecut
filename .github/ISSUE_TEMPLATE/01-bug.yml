@@ -1,0 +1,95 @@
+name: Report a bug
+description: Tell us what went wrong during setup, recording, editing or export.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Treat this report as public.** For security or privacy concerns, follow `SECURITY.md` instead. If capture seems to continue after stopping, quit Glidecut and check the macOS capture indicators.
+
+        For editor issues, **Try example** uses fictional content and requires no device permissions. You can report what you already saw without recording again or changing any permissions.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where did you notice the problem?
+      options:
+        - Startup, quit or restart
+        - Permissions or source selection
+        - Recording, stopping or saving
+        - Click tracking or auto zoom
+        - Camera or overlay
+        - Microphone, system audio or sync
+        - Preview or trimming
+        - MP4 export or playback
+        - Performance or battery use
+        - Accessibility
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Glidecut and macOS versions
+      description: Include the build number if known. Leave out serial numbers and device names.
+      placeholder: Glidecut 0.2 (build 4) on macOS 15.2
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Which source were you using?
+      options:
+        - Entire screen
+        - One window
+        - Try example
+        - Reopened original recording
+        - Imported movie or finished MP4
+        - No source selected or unsure
+    validations:
+      required: true
+  - type: dropdown
+    id: frequency
+    attributes:
+      label: How often has it happened?
+      options:
+        - Once
+        - Sometimes
+        - Every time
+        - Unsure
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: Give the shortest steps you can using fictional content. For permission issues, mention the picker or preview list and whether access was allowed, denied or canceled.
+      placeholder: |
+        1. Open Try example and enable 1.8× auto zoom.
+        2. Trim the last second and play from the beginning.
+        3. Export the MP4 and replay the first click.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: What did you expect, and what happened instead?
+      description: Mention anything that blocked your work. Paraphrase errors without copying private details.
+      placeholder: I expected the same framing in the preview and MP4. The first click zoomed in the preview but stayed wide in the MP4.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Any other useful observations?
+      description: |
+        Only include details you already know.
+        - **Zoom** — trackpad or mouse, zoom amount, clicks made versus the count in the selected trim, and whether preview and export agree.
+        - **Inputs** — which switches were on, whether each meter moved, and whether the camera was live on screen or editable later.
+        - **Performance** — Mac chip family, approximate recording length, resolution, and when a slowdown started or ended.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Before submitting
+      options:
+        - label: My report uses text only. I left out recordings, screenshots, cursor files, raw logs, paths, window titles, identifiers and secrets.
+          required: true

@@ -1,0 +1,61 @@
+.DS_Store
+.build/
+.swiftpm/
+dist/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+__pycache__/
+*.pyc
+# Personal takes and exports belong outside source control.
+*.mov
+*.mp4
+*.m4a
+*.wav
+*.cursor.json
+*.camera.json
+!Assets/Example.mov
+!Assets/Example.camera.mov
+!Assets/Example.cursor.json
+!Assets/Example.camera.json
+
+# Reviewed Glidecut export of the bundled example for the homepage.
+!Website/auto-zoom.mp4
+
+# Private launch material and local agent settings stay out of source control.
+/launch/
+/.codex/
+
+# Finder metadata, build products and dependencies.
+._*
+build/
+*.xcarchive/
+*.dSYM/
+*.app/
+node_modules/
+.vercel/
+.next/
+
+# Packaged builds and archives.
+*.zip
+*.dmg
+*.pkg
+
+# Secrets, signing material and credentials.
+.env
+.env.*
+!.env.example
+*.p8
+*.p12
+*.pem
+*.key
+*.cer
+*.mobileprovision
+*.provisionprofile
+*.keychain*
+.netrc
+.npmrc
+credentials.json
+
+# Logs.
+*.log

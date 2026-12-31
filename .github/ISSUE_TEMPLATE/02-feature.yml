@@ -1,0 +1,41 @@
+name: Suggest an improvement
+description: Describe a task you want to make easier and how you would know it works.
+title: "[Idea] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Treat this request as public.** Use fictional examples and plain text. Leave out recordings, screenshots, logs and personal details. For security or privacy reports, follow `SECURITY.md`.
+
+        If someone already suggested this change, add a reaction or share a distinct use case on that issue.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe the part of your workflow that is difficult today.
+      placeholder: I record tutorials. Sometimes I click between two controls quickly and want viewers to see both.
+    validations:
+      required: true
+  - type: textarea
+    id: success
+    attributes:
+      label: What would a good result look like?
+      description: Give an example we could try with fictional content.
+      placeholder: When two controls are close together, the zoom keeps both in view through the second click.
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: How does this affect your work?
+      options:
+        - I cannot finish the task
+        - I finish it in another tool
+        - I can finish it in Glidecut with extra steps
+        - This would be a convenience
+        - I am exploring a new use case
+  - type: textarea
+    id: workaround
+    attributes:
+      label: How do you handle it now?
+      description: If relevant, mention how often it comes up, the workaround you use or a constraint you need to keep.

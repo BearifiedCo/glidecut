@@ -1,0 +1,17 @@
+name: Request a private contact
+description: Ask where to send a sensitive report without including any details here.
+title: "Request for a private reporting channel"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue is public.** Use a private channel listed in `SECURITY.md` if one is available. Otherwise, leave the title unchanged and submit only the checkbox below.
+
+        Keep your contact details and the entire report out of this issue and its comments. A maintainer can reply with a private reporting channel.
+  - type: checkboxes
+    id: contact
+    attributes:
+      label: Contact request
+      options:
+        - label: Please tell me how to reach the maintainers privately.
+          required: true
