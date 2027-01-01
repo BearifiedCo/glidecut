@@ -305,3 +305,6 @@ footer>a:last-child {font-size:.93rem;color:var(--mint)}
 .doc-main a {color:var(--mint);overflow-wrap:anywhere}
 .doc-main code {font-size:.92em;color:var(--ink);overflow-wrap:anywhere}
 @media(max-width:650px){.doc-main{padding:40px 0}}
+.doc-main{padding-top:calc(var(--bar) + 64px)}
+@media(max-width:650px){.doc-main{padding-top:calc(var(--bar) + 40px)}}
+@media(max-width:650px){.doc-header>a:not(.logo){display:none}}
