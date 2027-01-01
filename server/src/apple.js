@@ -40,6 +40,14 @@ export async function verifyAppleNotification(verifiers, signedPayload) {
   }
 }
 
+export async function verifyAppleAppTransaction(verifiers, signedAppTransaction) {
+  try {
+    return await verifiers.production.verifyAndDecodeAppTransaction(signedAppTransaction);
+  } catch {
+    return await verifiers.sandbox.verifyAndDecodeAppTransaction(signedAppTransaction);
+  }
+}
+
 export function assertApplePurchase(decoded, { bundleId, productId }) {
   if (decoded.bundleId !== bundleId) throw new Error("bundle");
   if (decoded.productId !== productId) throw new Error("product");

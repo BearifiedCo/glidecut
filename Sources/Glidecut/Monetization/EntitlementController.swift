@@ -21,6 +21,7 @@ final class EntitlementController {
     var accountID: UUID? { account.session?.accountID }
 
     func start() async {
+        await ChinaPrivacy.refreshStorefront()
         if ChinaPrivacy.needsConsentScreen { showChinaConsent = true }
         account.restoreCachedSession()
         store.start()
@@ -30,6 +31,7 @@ final class EntitlementController {
             if let jws = await store.signedTransactionJWS() {
                 await account.attachStoreKitTransaction(jws)
             }
+            await account.claimLegacyGrant()
             await rederive()
         }
     }
@@ -45,16 +47,23 @@ final class EntitlementController {
 
         var tokenLegacy = false
         accountPro = false
-        if let cached = KeychainStore.get(.entitlementToken) {
+        if accountID == nil {
+            KeychainStore.delete(.entitlementToken)
+        } else if let cached = KeychainStore.get(.entitlementToken) {
             do {
-                let claims = try EntitlementToken.verify(cached)
+                let claims = try EntitlementToken.verify(cached, allowExpired: true)
+                guard let accountID, claims.subject.caseInsensitiveCompare(accountID.uuidString) == .orderedSame else {
+                    accountPro = false
+                    tokenLegacy = false
+                    KeychainStore.delete(.entitlementToken)
+                    throw EntitlementTokenError.altered
+                }
                 accountPro = claims.pro
                 tokenLegacy = claims.legacy
             } catch EntitlementTokenError.revoked {
                 accountPro = false
                 KeychainStore.delete(.entitlementToken)
             } catch {
-                // Tampered tokens never grant access. Keep StoreKit and legacy.
                 accountPro = false
             }
         }
@@ -101,6 +110,7 @@ final class EntitlementController {
     }
 
     func signOut() async {
+        await account.signOutRemote()
         account.signOut(clearLegacy: false)
         await rederive()
     }

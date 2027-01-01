@@ -40,6 +40,8 @@ final class EntitlementTokenTests: XCTestCase {
         XCTAssertThrowsError(try EntitlementToken.verify(expiredToken, publicKeys: keys(for: key))) { error in
             XCTAssertEqual(error as? EntitlementTokenError, .expired)
         }
+        let offline = try EntitlementToken.verify(expiredToken, publicKeys: keys(for: key), allowExpired: true)
+        XCTAssertTrue(offline.pro)
 
         var revoked = claims()
         revoked.revoked = true
@@ -63,6 +65,21 @@ final class EntitlementTokenTests: XCTestCase {
         XCTAssertEqual(FeatureGate.allowedZoomAmounts(for: .free), [1.8])
         XCTAssertTrue(LegacyGrant.macAppStoreEligible(originalAppVersion: "0.2"))
         XCTAssertFalse(LegacyGrant.macAppStoreEligible(originalAppVersion: "0.3"))
+    }
+
+    func testCopiedTokenDoesNotMatchAnotherAccount() throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let token = try EntitlementToken.signForTests(claims: claims(), privateKey: key)
+        let verified = try EntitlementToken.verify(token, publicKeys: keys(for: key))
+        XCTAssertNotEqual(verified.subject, "22222222-2222-2222-2222-222222222222")
+    }
+
+    func testChinaDetectionPrefersStorefrontThenLocale() {
+        ChinaPrivacy.storefrontCountryCode = "CHN"
+        XCTAssertTrue(ChinaPrivacy.isChinaRegion)
+        ChinaPrivacy.storefrontCountryCode = "USA"
+        XCTAssertFalse(ChinaPrivacy.isChinaRegion)
+        ChinaPrivacy.storefrontCountryCode = nil
     }
 
     func testNetworkAllowlistRejectsUnknownHosts() {

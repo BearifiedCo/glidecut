@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test": "node --test test/*.test.js",
+    "ci": "npm ci && npm test",
     "start": "node src/server.js"
   },
   "dependencies": {

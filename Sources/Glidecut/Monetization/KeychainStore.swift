@@ -7,6 +7,7 @@ enum KeychainStore {
     enum Key: String {
         case entitlementToken
         case refreshToken
+        case accessToken
         case accountID
         case legacyGrant
         case chinaConsent
@@ -52,6 +53,7 @@ enum KeychainStore {
     static func clearAccountSecrets() {
         delete(.entitlementToken)
         delete(.refreshToken)
+        delete(.accessToken)
         delete(.accountID)
     }
 }

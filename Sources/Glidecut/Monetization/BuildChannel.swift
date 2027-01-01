@@ -28,7 +28,7 @@ enum BuildChannel: String, Sendable {
 enum MonetizationConfig {
     static let productID = Bundle.main.object(forInfoDictionaryKey: "GlideCutProProductID") as? String
         ?? "studio.glidecut.mac.pro"
-    static let entitlementAudience = "studio.glidecut.entitlement"
+    static let entitlementAudience = "studio.glidecut.mac"
     static let accountAPIHost = Bundle.main.object(forInfoDictionaryKey: "GlideCutAccountAPIHost") as? String
         ?? "accounts.glidecut.app"
     static let allowedNetworkHosts: Set<String> = [

@@ -2,12 +2,15 @@ import Foundation
 import StoreKit
 
 enum ChinaPrivacy {
+    /// MAS uses the StoreKit storefront. Direct builds fall back to locale
+    /// when Storefront.current is unavailable.
+    nonisolated(unsafe) static var storefrontCountryCode: String?
+
     static var isChinaRegion: Bool {
-        if Locale.current.region?.identifier == "CN" { return true }
-        if #available(macOS 13.0, *) {
-            // Storefront is resolved asynchronously; locale is the launch signal.
+        if let storefrontCountryCode {
+            return storefrontCountryCode == "CHN"
         }
-        return false
+        return Locale.current.region?.identifier == "CN"
     }
 
     static var hasConsent: Bool {
@@ -32,10 +35,13 @@ enum ChinaPrivacy {
         KeychainStore.delete(.chinaConsent)
     }
 
+    @discardableResult
     static func refreshStorefront() async -> Bool {
         if let storefront = await Storefront.current {
-            return storefront.countryCode == "CHN" || isChinaRegion
+            storefrontCountryCode = storefront.countryCode
+            return storefront.countryCode == "CHN"
         }
-        return isChinaRegion
+        storefrontCountryCode = nil
+        return Locale.current.region?.identifier == "CN"
     }
 }

@@ -24,7 +24,7 @@ final class StoreKitPurchases {
         updates?.cancel()
         updates = Task { [weak self] in
             for await update in Transaction.updates {
-                await self?.handle(update)
+                await self?.finishAndRecompute(update)
             }
         }
         Task { await refresh() }
@@ -40,7 +40,10 @@ final class StoreKitPurchases {
         #if GLIDECUT_MAS
         hasActivePurchase = false
         for await entitlement in Transaction.currentEntitlements {
-            await handle(entitlement, finishing: false)
+            guard case .verified(let transaction) = entitlement else { continue }
+            if transaction.productID == MonetizationConfig.productID, transaction.revocationDate == nil {
+                hasActivePurchase = true
+            }
         }
         do {
             let products = try await Product.products(for: [MonetizationConfig.productID])
@@ -67,7 +70,7 @@ final class StoreKitPurchases {
             let result = try await product.purchase(options: options)
             switch result {
             case .success(let verification):
-                await handle(verification)
+                await finishAndRecompute(verification)
                 state = hasActivePurchase ? .idle : .failed("The purchase could not be verified.")
             case .userCancelled:
                 state = .cancelled
@@ -116,17 +119,15 @@ final class StoreKitPurchases {
         return nil
     }
 
-    private func handle(_ result: VerificationResult<Transaction>, finishing: Bool = true) async {
+    /// Finish the update, then recompute Pro from the full currentEntitlements
+    /// set. A single revoked family-shared transaction must not clear another
+    /// still-valid entitlement.
+    private func finishAndRecompute(_ result: VerificationResult<Transaction>) async {
         #if GLIDECUT_MAS
-        guard case .verified(let transaction) = result else { return }
-        if transaction.productID == MonetizationConfig.productID, transaction.revocationDate == nil {
-            hasActivePurchase = true
-        } else if transaction.productID == MonetizationConfig.productID, transaction.revocationDate != nil {
-            hasActivePurchase = false
-        }
-        if finishing {
+        if case .verified(let transaction) = result {
             await transaction.finish()
         }
+        await refresh()
         #endif
     }
 }

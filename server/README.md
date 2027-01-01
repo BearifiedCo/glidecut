@@ -7,19 +7,46 @@ This change does not create a Vercel project, Paddle account, App Store Connect 
 ## What it does
 
 - Optional Sign in with Apple and email magic links
-- Hashed, rotating refresh tokens
-- Ed25519 entitlement tokens with `kid`, `aud` and `iat`
+- Short-lived access tokens plus hashed, rotating refresh tokens with reuse detection
+- Server-side sign-out
+- Ed25519 entitlement tokens with `kid`, `aud` (the Mac bundle ID) and `iat`
 - App Store Server Library verification, accepting sandbox as well as production
-- Paddle webhook signature checks, idempotent fulfillment and refund revocation
+- Legacy grants only from a verified AppTransaction whose original version is 0.2.x
+- Paddle webhook signature checks, idempotent fulfillment, and revocation only for approved refunds or chargebacks
+- Apple refund notifications decode and verify `signedTransactionInfo`
+- Sign in with Apple notifications verify Apple's JWKS, `iss`, `aud` and `exp`
 - Account deletion with no personal-data tombstone
-- Rate limits and logs that omit email addresses and tokens
+- Rate limits keyed by Vercel `x-forwarded-for` plus an account or email hash
+- Request body size limit of 64 KiB
+- Logs that omit email addresses and tokens
+
+## Production startup
+
+`src/server.js` calls `loadProductionConfig()` and exits if any required secret is missing. There is no fallback Paddle secret and no randomly generated signing key.
+
+Required environment variables are listed in `.env.example`. Generate the Ed25519 signing key offline. Keep the private key only in the host secret store. The apps embed public keys only. See `docs/signing-keys.md`.
+
+## Rate-limit store
+
+The default limiter is in-memory and is only for tests and local runs. Production should provide a durable store, such as Upstash Redis or Vercel KV, that implements `hit(key, limit, windowMs)`.
+
+## Stubs
+
+- `POST /v1/purchases/claim-guest` returns 501 until Paddle and email are provisioned.
+- `POST /v1/auth/apple/revoke` returns 501 until the Sign in with Apple key is provisioned.
+
+## Family Sharing
+
+Family Sharing can restore the Mac App Store purchase on a family member's Mac. Cross-unlock through a different GlideCut account is rejected when `appAccountToken` does not match the signed-in account.
 
 ## Local tests
 
 ```sh
 cd server
-npm install
+npm ci
 npm test
 ```
+
+`jsrsasign` remains a transitive dependency of `@apple/app-store-server-library`. This service does not import it directly. Replacing it is not feasible without replacing Apple's library.
 
 Copy `.env.example` only when a later approved setup step creates real credentials.

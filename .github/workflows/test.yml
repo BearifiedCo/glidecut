@@ -44,7 +44,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: npm install
+      - run: npm ci
       - run: npm test
 
   mas-binary:
@@ -62,5 +62,7 @@ jobs:
       - name: Scan MAS binary
         run: |
           binary=$(find /tmp/GlidecutDerived -name Glidecut -type f | head -n 1)
+          app=$(find /tmp/GlidecutDerived -name Glidecut.app -type d | head -n 1)
           bash script/check_mas_binary.sh "$binary"
           bash script/check_mas_entitlements.sh script/Glidecut.entitlements
+          bash script/check_signed_mas_entitlements.sh "$app"

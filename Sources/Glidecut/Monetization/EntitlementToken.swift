@@ -27,7 +27,8 @@ enum EntitlementToken {
         _ compact: String,
         publicKeys: [String: String] = MonetizationConfig.entitlementPublicKeys,
         now: Date = Date(),
-        audience: String = MonetizationConfig.entitlementAudience
+        audience: String = MonetizationConfig.entitlementAudience,
+        allowExpired: Bool = false
     ) throws -> EntitlementClaims {
         let parts = compact.split(separator: ".", omittingEmptySubsequences: false).map(String.init)
         guard parts.count == 3,
@@ -79,11 +80,16 @@ enum EntitlementToken {
         )
         if claims.revoked { throw EntitlementTokenError.revoked }
         let nowStamp = now.timeIntervalSince1970
-        if claims.expiresAt <= nowStamp || claims.issuedAt > nowStamp + 300 {
+        if claims.issuedAt > nowStamp + 300 {
             throw EntitlementTokenError.expired
         }
-        if nowStamp - claims.issuedAt > MonetizationConfig.tokenMaxAge {
-            throw EntitlementTokenError.expired
+        if !allowExpired {
+            if claims.expiresAt <= nowStamp {
+                throw EntitlementTokenError.expired
+            }
+            if nowStamp - claims.issuedAt > MonetizationConfig.tokenMaxAge {
+                throw EntitlementTokenError.expired
+            }
         }
         return claims
     }

@@ -10,15 +10,27 @@ CREATE TABLE accounts (
 
 CREATE TABLE sessions (
   id UUID PRIMARY KEY,
+  family_id UUID NOT NULL,
   account_id UUID NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   refresh_hash TEXT NOT NULL UNIQUE,
-  expires_at TIMESTAMPTZ NOT NULL,
+  access_hash TEXT NOT NULL UNIQUE,
+  refresh_expires_at TIMESTAMPTZ NOT NULL,
+  access_expires_at TIMESTAMPTZ NOT NULL,
+  revoked BOOLEAN NOT NULL DEFAULT false,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+CREATE TABLE used_refresh_tokens (
+  refresh_hash TEXT PRIMARY KEY,
+  family_id UUID NOT NULL,
+  used_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Magic links keep the destination email only until consume or expiry.
+-- The raw token is never stored.
 CREATE TABLE magic_links (
   token_hash TEXT PRIMARY KEY,
-  email_hash TEXT NOT NULL,
+  email TEXT NOT NULL,
   expires_at TIMESTAMPTZ NOT NULL,
   consumed_at TIMESTAMPTZ
 );
@@ -45,3 +57,20 @@ CREATE TABLE legacy_grants (
   source TEXT NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE TABLE rate_limits (
+  key TEXT PRIMARY KEY,
+  hits INTEGER NOT NULL,
+  window_started_at TIMESTAMPTZ NOT NULL
+);
+
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'glidecut_entitlements') THEN
+    CREATE ROLE glidecut_entitlements LOGIN;
+  END IF;
+END
+$$;
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON accounts, sessions, used_refresh_tokens, magic_links, purchases, webhook_events, legacy_grants, rate_limits TO glidecut_entitlements;

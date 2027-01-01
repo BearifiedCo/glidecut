@@ -1,14 +1,9 @@
 import { createServer } from "node:http";
 import { createApp } from "./app.js";
+import { loadProductionConfig } from "./config.js";
 
-const app = createApp({
-  privateKeyPem: process.env.GLIDECUT_ED25519_PRIVATE_KEY,
-  paddleSecret: process.env.PADDLE_WEBHOOK_SECRET,
-  kid: process.env.GLIDECUT_TOKEN_KID,
-  audience: process.env.GLIDECUT_AUDIENCE,
-  productId: process.env.GLIDECUT_PRODUCT_ID,
-  bundleId: process.env.GLIDECUT_BUNDLE_ID
-});
+const config = loadProductionConfig();
+const app = createApp(config);
 
 const server = createServer((req, res) => {
   app.handle(req, res).catch(() => {

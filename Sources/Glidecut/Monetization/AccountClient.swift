@@ -39,14 +39,16 @@ final class AccountClient {
             lastError = ChinaPrivacy.blockedMessage
             return false
         }
-        // Always succeed from the UI's point of view so the API cannot be used
-        // to enumerate whether an email already has an account.
         _ = await post(path: "/v1/auth/magic/start", body: ["email": email], storeSession: false)
         lastError = nil
         return true
     }
 
     func completeMagicLink(token: String) async {
+        guard ChinaPrivacy.allowsAccountNetwork else {
+            lastError = ChinaPrivacy.blockedMessage
+            return
+        }
         await post(path: "/v1/auth/magic/complete", body: ["token": token])
     }
 
@@ -58,12 +60,14 @@ final class AccountClient {
             if let nextRefresh = json["refreshToken"] as? String {
                 KeychainStore.set(nextRefresh, for: .refreshToken)
             }
+            if let access = json["accessToken"] as? String {
+                KeychainStore.set(access, for: .accessToken)
+            }
             if let entitlement = json["entitlement"] as? String {
                 KeychainStore.set(entitlement, for: .entitlementToken)
                 return entitlement
             }
         } catch {
-            // Fail open: keep the previously verified cache.
             return KeychainStore.get(.entitlementToken)
         }
         return KeychainStore.get(.entitlementToken)
@@ -76,20 +80,26 @@ final class AccountClient {
     }
 
     func claimLegacyGrant() async {
-        guard session != nil else { return }
-        _ = try? await send(path: "/v1/legacy/claim", body: ["source": BuildChannel.current.rawValue])
+        guard session != nil, BuildChannel.current.isMacAppStore else { return }
+        guard let jws = await LegacyGrant.signedMacAppStoreTransaction() else { return }
+        _ = try? await send(path: "/v1/legacy/claim", body: ["signedAppTransaction": jws])
         _ = await refreshEntitlement()
     }
 
     func deleteAccount() async -> Bool {
         do {
             _ = try await send(path: "/v1/account/delete", body: [:])
+            await signOutRemote()
             signOut(clearLegacy: false)
             return true
         } catch {
             lastError = error.localizedDescription
             return false
         }
+    }
+
+    func signOutRemote() async {
+        _ = try? await send(path: "/v1/auth/sign-out", body: [:])
     }
 
     func signOut(clearLegacy: Bool) {
@@ -118,6 +128,9 @@ final class AccountClient {
         if let refresh = json["refreshToken"] as? String {
             KeychainStore.set(refresh, for: .refreshToken)
         }
+        if let access = json["accessToken"] as? String {
+            KeychainStore.set(access, for: .accessToken)
+        }
         if let entitlement = json["entitlement"] as? String {
             KeychainStore.set(entitlement, for: .entitlementToken)
         }
@@ -134,8 +147,8 @@ final class AccountClient {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        if let refresh = KeychainStore.get(.refreshToken) {
-            request.setValue("Bearer \(refresh)", forHTTPHeaderField: "Authorization")
+        if let access = KeychainStore.get(.accessToken) {
+            request.setValue("Bearer \(access)", forHTTPHeaderField: "Authorization")
         }
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw AccountClientError.unavailable }

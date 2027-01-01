@@ -11,6 +11,20 @@ enum LegacyGrant {
         return trimmed == "0.2" || trimmed.hasPrefix("0.2.")
     }
 
+    static func signedMacAppStoreTransaction() async -> String? {
+        #if GLIDECUT_MAS
+        do {
+            let result = try await AppTransaction.shared
+            guard case .verified = result else { return nil }
+            return result.jwsRepresentation
+        } catch {
+            return nil
+        }
+        #else
+        return nil
+        #endif
+    }
+
     static func verifiedMacAppStoreGrant() async -> Bool {
         #if GLIDECUT_MAS
         do {
