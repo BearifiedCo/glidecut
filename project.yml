@@ -62,7 +62,7 @@ targets:
         CODE_SIGN_ENTITLEMENTS: script/Glidecut.entitlements
         ENABLE_HARDENED_RUNTIME: YES
         MARKETING_VERSION: "0.2"
-        CURRENT_PROJECT_VERSION: "6"
+        CURRENT_PROJECT_VERSION: "7"
         INFOPLIST_FILE: script/AppStore-Info.plist
         GENERATE_INFOPLIST_FILE: NO
         COMBINE_HIDPI_IMAGES: YES
