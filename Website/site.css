@@ -291,3 +291,17 @@ footer>a:last-child {font-size:.93rem;color:var(--mint)}
   .controller button {min-width:31px}
   #sample summary span {display:block}
 }
+
+/* Privacy and support pages */
+.doc-header {display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line)}
+.doc-header a {font-size:.94rem}
+.doc-header .logo {font-size:clamp(1.42rem,2.15vw,1.9rem)}
+.doc-main {max-width:780px;width:min(90%,780px);padding:64px 0;border-bottom:1px solid var(--line)}
+.doc-main h1 {font-size:clamp(2.6rem,6vw,4.4rem);margin-bottom:24px}
+.doc-main h2 {font-size:clamp(1.6rem,3.5vw,2.1rem);margin:44px 0 14px}
+.doc-main h3 {font-size:1.2rem;margin:28px 0 10px;letter-spacing:-.02em;line-height:1.3}
+.doc-main p {font-size:1.05rem;line-height:1.7;margin-top:12px}
+.doc-main p.doc-meta {margin-bottom:28px;font-size:.94rem;line-height:1.6}
+.doc-main a {color:var(--mint);overflow-wrap:anywhere}
+.doc-main code {font-size:.92em;color:var(--ink);overflow-wrap:anywhere}
+@media(max-width:650px){.doc-main{padding:40px 0}}
