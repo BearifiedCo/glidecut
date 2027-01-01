@@ -371,4 +371,88 @@ final class RecordingFilesTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: target), Data("second".utf8))
         XCTAssertEqual(try files.contentsOfDirectory(atPath: destinationDirectory.path), ["Final.mp4"])
     }
+
+    private func secondVolume() throws -> URL {
+        guard let path = ProcessInfo.processInfo.environment["GLIDECUT_SECOND_VOLUME"], !path.isEmpty else {
+            throw XCTSkip("Set GLIDECUT_SECOND_VOLUME to a folder on another mounted volume.")
+        }
+        let volume = URL(fileURLWithPath: path, isDirectory: true)
+        let here = try directory.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier
+        let there = try volume.resourceValues(forKeys: [.volumeIdentifierKey]).volumeIdentifier
+        try XCTSkipIf(here?.isEqual(there) == true, "GLIDECUT_SECOND_VOLUME is on the same volume as the staging folder.")
+        let folder = volume.appendingPathComponent("GlidecutTest-\(UUID().uuidString)", isDirectory: true)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    private func stagedExport(_ text: String) throws -> URL {
+        let staged = RecordingFiles.exportStagingURL(id: UUID())
+        try Data(text.utf8).write(to: staged)
+        return staged
+    }
+
+    func testSecondVolumeNewFileIsPublished() throws {
+        let folder = try secondVolume()
+        defer { try? files.removeItem(at: folder) }
+        let target = folder.appendingPathComponent("New.mp4")
+        let staged = try stagedExport("new export on another volume")
+        try RecordingFiles.publish(staged, to: target, protecting: original, allowReplacement: false)
+        XCTAssertEqual(try Data(contentsOf: target), Data("new export on another volume".utf8))
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: folder.path), ["New.mp4"])
+    }
+
+    func testSecondVolumeOverwriteSucceedsAtomically() throws {
+        let folder = try secondVolume()
+        defer { try? files.removeItem(at: folder) }
+        let target = folder.appendingPathComponent("Existing.mp4")
+        try Data("previous export".utf8).write(to: target)
+        let staged = try stagedExport("replacement export")
+        try RecordingFiles.publish(staged, to: target, protecting: original, allowReplacement: true)
+        XCTAssertEqual(try Data(contentsOf: target), Data("replacement export".utf8))
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: folder.path), ["Existing.mp4"])
+    }
+
+    func testSecondVolumeBackupOverwriteSucceeds() throws {
+        let folder = try secondVolume()
+        defer { try? files.removeItem(at: folder) }
+        RecordingFiles.testForceBackupReplace = true
+        defer { RecordingFiles.testForceBackupReplace = false }
+        let target = folder.appendingPathComponent("Existing.mp4")
+        try Data("a much longer previous export than the new one".utf8).write(to: target)
+        let staged = try stagedExport("short")
+        try RecordingFiles.publish(staged, to: target, protecting: original, allowReplacement: true)
+        XCTAssertEqual(try Data(contentsOf: target), Data("short".utf8))
+    }
+
+    func testSecondVolumeFailureMidCopyKeepsOriginalByteIdentical() throws {
+        let folder = try secondVolume()
+        defer { try? files.removeItem(at: folder) }
+        RecordingFiles.testForceBackupReplace = true
+        RecordingFiles.testFailCopyAfterBytes = 5
+        defer {
+            RecordingFiles.testForceBackupReplace = false
+            RecordingFiles.testFailCopyAfterBytes = nil
+        }
+        let target = folder.appendingPathComponent("Existing.mp4")
+        let before = Data("original export that must survive a failed replacement".utf8)
+        try before.write(to: target)
+        let staged = try stagedExport("replacement data that fails partway through the copy")
+        XCTAssertThrowsError(try RecordingFiles.publish(staged, to: target, protecting: original, allowReplacement: true)) { error in
+            guard case RecordingFiles.FileError.replacementFailed = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+        }
+        XCTAssertEqual(try Data(contentsOf: target), before)
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: folder.path), ["Existing.mp4"])
+    }
+
+    func testSecondVolumeRefusesOverwriteWithoutConfirmation() throws {
+        let folder = try secondVolume()
+        defer { try? files.removeItem(at: folder) }
+        let target = folder.appendingPathComponent("Existing.mp4")
+        try Data("keep me".utf8).write(to: target)
+        let staged = try stagedExport("other")
+        XCTAssertThrowsError(try RecordingFiles.publish(staged, to: target, protecting: original, allowReplacement: false))
+        XCTAssertEqual(try Data(contentsOf: target), Data("keep me".utf8))
+    }
 }
