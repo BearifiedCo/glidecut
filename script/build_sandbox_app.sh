@@ -22,6 +22,7 @@ mkdir -p "$OUT/Contents/MacOS" "$OUT/Contents/Resources"
 cp "$BIN_PATH/Glidecut" "$OUT/Contents/MacOS/Glidecut"
 cp Assets/{Glidecut.icns,GlidecutMark.png,Coast.png,Example.mov,Example.cursor.json,Example.camera.mov,Example.camera.json} "$OUT/Contents/Resources/"
 cp script/Info.plist "$OUT/Contents/Info.plist"
+cp script/PrivacyInfo.xcprivacy "$OUT/Contents/Resources/PrivacyInfo.xcprivacy"
 /usr/bin/plutil -lint "$OUT/Contents/Info.plist" "$ENTITLEMENTS"
 
 /usr/bin/codesign --force --sign - --timestamp=none --options runtime --entitlements "$ENTITLEMENTS" "$OUT"

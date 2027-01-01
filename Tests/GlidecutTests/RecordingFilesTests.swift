@@ -340,4 +340,35 @@ final class RecordingFilesTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: original), Data("source".utf8))
         XCTAssertTrue(files.fileExists(atPath: temporary.path))
     }
+
+    func testExportStagingIsInTheAppTemporaryDirectory() throws {
+        let id = UUID()
+        let staging = RecordingFiles.exportStagingURL(id: id)
+        let temporary = files.temporaryDirectory.resolvingSymlinksInPath().path
+        XCTAssertTrue(staging.resolvingSymlinksInPath().path.hasPrefix(temporary), staging.path)
+        XCTAssertEqual(staging.lastPathComponent, "\(id.uuidString).mp4")
+        XCTAssertFalse(files.fileExists(atPath: staging.path))
+    }
+
+    func testPublishesFromAnotherDirectoryWithoutWritingBesideTheDestination() throws {
+        let stagingDirectory = directory.appendingPathComponent("staging", isDirectory: true)
+        let destinationDirectory = directory.appendingPathComponent("destination", isDirectory: true)
+        try files.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
+        try files.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
+        let staged = stagingDirectory.appendingPathComponent("render.mp4")
+        try Data("render".utf8).write(to: staged)
+        let target = destinationDirectory.appendingPathComponent("Final.mp4")
+        try RecordingFiles.publish(staged, to: target, protecting: original, allowReplacement: false)
+        XCTAssertEqual(try Data(contentsOf: target), Data("render".utf8))
+        XCTAssertFalse(files.fileExists(atPath: staged.path))
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: destinationDirectory.path), ["Final.mp4"])
+
+        let again = stagingDirectory.appendingPathComponent("again.mp4")
+        try Data("second".utf8).write(to: again)
+        XCTAssertThrowsError(try RecordingFiles.publish(again, to: target, protecting: original, allowReplacement: false))
+        XCTAssertEqual(try Data(contentsOf: target), Data("render".utf8))
+        try RecordingFiles.publish(again, to: target, protecting: original, allowReplacement: true)
+        XCTAssertEqual(try Data(contentsOf: target), Data("second".utf8))
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: destinationDirectory.path), ["Final.mp4"])
+    }
 }

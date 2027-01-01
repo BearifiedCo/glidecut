@@ -304,6 +304,23 @@ enum RecordingFiles {
         error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile
     }
 
+    /// A new export staging file in this app's temporary directory, which is
+    /// inside the sandbox container. The caller removes it after publishing.
+    static func exportStagingURL(id: UUID) -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GlidecutExports", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        return directory.appendingPathComponent("\(id.uuidString).mp4")
+    }
+
+    private static func sameVolume(_ a: URL, _ b: URL) -> Bool {
+        let keys: Set<URLResourceKey> = [.volumeIdentifierKey]
+        guard let left = try? a.resourceValues(forKeys: keys).volumeIdentifier,
+              let right = try? b.resourceValues(forKeys: keys).volumeIdentifier else { return false }
+        return left.isEqual(right)
+    }
+
     /// Publish the completed sibling file atomically. Never remove the old
     /// destination first, including when the user authorized replacement.
     static func publish(_ temporary: URL, to destination: URL, protecting original: URL,
@@ -337,14 +354,66 @@ enum RecordingFiles {
             throw FileError.unsafeDestination
         }
 
-        // RENAME_EXCL closes the race between checking a new name and saving.
-        let flags = allowReplacement ? 0 : UInt32(RENAME_EXCL)
-        if renamex_np(temporary.path, destination.path, flags) != 0 {
-            let code = errno
-            if code == EEXIST { throw FileError.alreadyExists }
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code),
-                          userInfo: [NSFilePathErrorKey: destination.path])
+        let folder = destination.deletingLastPathComponent()
+        if sameVolume(temporary, folder) {
+            // RENAME_EXCL closes the race between checking a new name and saving.
+            let flags = allowReplacement ? 0 : UInt32(RENAME_EXCL)
+            if renamex_np(temporary.path, destination.path, flags) != 0 {
+                let code = errno
+                if code == EEXIST { throw FileError.alreadyExists }
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code),
+                              userInfo: [NSFilePathErrorKey: destination.path])
+            }
+            return
         }
+
+        // Another volume, such as an external disk chosen in the save panel.
+        // Renaming across volumes fails, and a staging copy beside the
+        // destination would need write access to its folder, which a sandbox
+        // save-panel grant does not give. Write the chosen file itself.
+        if existing == nil {
+            let fd = open(destination.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o644))
+            guard fd >= 0 else {
+                let code = errno
+                if code == EEXIST { throw FileError.alreadyExists }
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code),
+                              userInfo: [NSFilePathErrorKey: destination.path])
+            }
+            do {
+                try copyContents(of: temporary, to: fd)
+            } catch {
+                _ = unlink(destination.path)
+                throw error
+            }
+        } else {
+            let fd = open(destination.path, O_WRONLY | O_NOFOLLOW | O_CLOEXEC)
+            guard fd >= 0 else {
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno),
+                              userInfo: [NSFilePathErrorKey: destination.path])
+            }
+            // ponytail: in-place overwrite is not atomic; a crash mid-copy can
+            // leave a partial file. Only used when volumes differ.
+            guard ftruncate(fd, 0) == 0 else {
+                let code = errno
+                close(fd)
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code),
+                              userInfo: [NSFilePathErrorKey: destination.path])
+            }
+            try copyContents(of: temporary, to: fd)
+        }
+        try? FileManager.default.removeItem(at: temporary)
+    }
+
+    /// Copies into an open descriptor and closes it.
+    private static func copyContents(of source: URL, to fd: Int32) throws {
+        let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? output.close() }
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+            try output.write(contentsOf: chunk)
+        }
+        try output.synchronize()
     }
 
     private static func attributes(_ url: URL) throws -> URLResourceValues? {
