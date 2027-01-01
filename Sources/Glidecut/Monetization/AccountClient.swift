@@ -150,9 +150,24 @@ final class AccountClient {
         if let access = KeychainStore.get(.accessToken) {
             request.setValue("Bearer \(access)", forHTTPHeaderField: "Authorization")
         }
+        return try await send(request, retried: false)
+    }
+
+    private func send(_ request: URLRequest, retried: Bool) async throws -> [String: Any] {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw AccountClientError.unavailable }
-        if http.statusCode == 401 { throw AccountClientError.unauthorized }
+        if http.statusCode == 401 {
+            if !retried, request.url?.path != "/v1/entitlements/refresh" {
+                _ = await refreshEntitlement()
+                var retry = request
+                if let access = KeychainStore.get(.accessToken) {
+                    retry.setValue("Bearer \(access)", forHTTPHeaderField: "Authorization")
+                }
+                return try await send(retry, retried: true)
+            }
+            signOut(clearLegacy: false)
+            throw AccountClientError.unauthorized
+        }
         guard (200..<300).contains(http.statusCode) else { throw AccountClientError.unavailable }
         return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }

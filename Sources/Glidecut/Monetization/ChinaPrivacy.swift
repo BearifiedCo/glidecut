@@ -6,11 +6,12 @@ enum ChinaPrivacy {
     /// when Storefront.current is unavailable.
     nonisolated(unsafe) static var storefrontCountryCode: String?
 
+    nonisolated(unsafe) static var localeRegionOverride: String?
+
     static var isChinaRegion: Bool {
-        if let storefrontCountryCode {
-            return storefrontCountryCode == "CHN"
-        }
-        return Locale.current.region?.identifier == "CN"
+        if storefrontCountryCode == "CHN" { return true }
+        let locale = localeRegionOverride ?? Locale.current.region?.identifier
+        return locale == "CN"
     }
 
     static var hasConsent: Bool {

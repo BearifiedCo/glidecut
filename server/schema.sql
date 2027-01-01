@@ -55,7 +55,14 @@ CREATE TABLE webhook_events (
 CREATE TABLE legacy_grants (
   account_id UUID PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
   source TEXT NOT NULL,
+  app_transaction_id TEXT NOT NULL UNIQUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE service_snapshots (
+  id TEXT PRIMARY KEY,
+  payload JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
 CREATE TABLE rate_limits (
@@ -73,4 +80,4 @@ END
 $$;
 
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;
-GRANT SELECT, INSERT, UPDATE, DELETE ON accounts, sessions, used_refresh_tokens, magic_links, purchases, webhook_events, legacy_grants, rate_limits TO glidecut_entitlements;
+GRANT SELECT, INSERT, UPDATE, DELETE ON accounts, sessions, used_refresh_tokens, magic_links, purchases, webhook_events, legacy_grants, rate_limits, service_snapshots TO glidecut_entitlements;

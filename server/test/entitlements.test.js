@@ -83,7 +83,7 @@ test("H1 legacy claim requires a verified 0.2 AppTransaction", async () => {
     verifyAppleIdentity: async () => ({ sub: "apple-sub" }),
     verifyAppleAppTransaction: async (jws) => {
       if (jws !== "good-jws") throw new Error("bad");
-      return { bundleId: "studio.glidecut.mac", originalApplicationVersion: "0.2.0" };
+      return { bundleId: "studio.glidecut.mac", originalApplicationVersion: "0.2.0", appTransactionId: "app-tx-1" };
     }
   });
   const { server, url } = await listen(app);
@@ -210,6 +210,82 @@ test("M4 rate limits use forwarded client IP and magic complete is limited", asy
       last = response.status;
     }
     assert.equal(last, 429);
+  } finally {
+    server.close();
+  }
+});
+
+test("N1 one AppTransaction cannot grant legacy to two accounts", async () => {
+  const app = testApp({
+    verifyAppleAppTransaction: async () => ({ bundleId: "studio.glidecut.mac", originalApplicationVersion: "0.2", appTransactionId: "shared-tx" })
+  });
+  const { server, url } = await listen(app);
+  try {
+    app.config.verifyAppleIdentity = async () => ({ sub: "one" });
+    const first = await (await fetch(`${url}/v1/auth/apple`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ identityToken: "a" }) })).json();
+    app.config.verifyAppleIdentity = async () => ({ sub: "two" });
+    const second = await (await fetch(`${url}/v1/auth/apple`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ identityToken: "b" }) })).json();
+    const claim = (token) => fetch(`${url}/v1/legacy/claim`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ signedAppTransaction: "jws" }) });
+    assert.equal((await claim(first.accessToken)).status, 200);
+    assert.equal((await claim(second.accessToken)).status, 409);
+  } finally {
+    server.close();
+  }
+});
+
+test("N3 file persistence survives a reload and magic links are emailed", async () => {
+  const { mkdtempSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { createFileStore } = await import("../src/persist.js");
+  const { createMemoryStore } = await import("../src/store.js");
+  const { createMemoryEmailSender } = await import("../src/email.js");
+  const path = join(mkdtempSync(join(tmpdir(), "gc-")), "state.json");
+  const emailSender = createMemoryEmailSender();
+  const store = createFileStore(path, createMemoryStore());
+  const app = testApp({ store, emailSender });
+  const { server, url } = await listen(app);
+  try {
+    await fetch(`${url}/v1/auth/magic/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "buyer@example.com" }) });
+    assert.equal(emailSender.sent.length, 1);
+    const reloaded = createFileStore(path, createMemoryStore());
+    assert.equal(reloaded.magic.size, 1);
+  } finally {
+    server.close();
+  }
+});
+
+test("N5 webhook events are recorded only after fulfillment", async () => {
+  const app = testApp({
+    verifyAppleNotification: async (payload) => payload,
+    verifyAppleTransaction: async () => { throw new Error("decode failed"); }
+  });
+  const { server, url } = await listen(app);
+  try {
+    const response = await fetch(`${url}/v1/webhooks/apple`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ signedPayload: { notificationUUID: "n-fail", notificationType: "REFUND", data: { signedTransactionInfo: "bad" } } })
+    });
+    assert.equal(response.status, 400);
+    assert.equal(app.store.events.has("apple:n-fail"), false);
+  } finally {
+    server.close();
+  }
+});
+
+test("guest claim attaches an unowned Paddle purchase after email proof", async () => {
+  const { createMemoryEmailSender } = await import("../src/email.js");
+  const emailSender = createMemoryEmailSender();
+  const app = testApp({ emailSender });
+  const { server, url } = await listen(app);
+  try {
+    app.store.purchases.set("txn_guest", { accountId: null, purchaserEmailHash: (await import("../src/crypto.js")).hashToken("guest@example.com"), revoked: false });
+    await fetch(`${url}/v1/purchases/claim-guest`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "guest@example.com" }) });
+    const token = emailSender.sent[0].token;
+    const completed = await fetch(`${url}/v1/auth/magic/complete`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
+    const session = await completed.json();
+    assert.equal(app.store.purchases.get("txn_guest").accountId, session.accountID);
   } finally {
     server.close();
   }

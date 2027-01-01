@@ -15,7 +15,8 @@ export function createMemoryStore() {
     magic: new Map(),
     purchases: new Map(),
     events: new Set(),
-    legacy: new Map()
+    legacy: new Map(),
+    legacyByTransaction: new Map()
   };
 }
 
@@ -94,6 +95,8 @@ export function deleteAccount(store, accountId) {
   for (const session of [...store.sessions.values()]) {
     if (session.accountId === accountId) revokeFamily(store, session.familyId);
   }
+  const grant = store.legacy.get(accountId);
+  if (grant?.transactionId) store.legacyByTransaction.delete(grant.transactionId);
   store.legacy.delete(accountId);
   for (const purchase of store.purchases.values()) {
     if (purchase.accountId === accountId) purchase.accountId = null;

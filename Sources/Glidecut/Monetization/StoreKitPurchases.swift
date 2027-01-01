@@ -10,6 +10,20 @@ enum PurchaseState: Equatable {
     case failed(String)
 }
 
+enum StoreKitEntitlementScan {
+    struct Snapshot: Equatable {
+        var productID: String
+        var revoked: Bool
+        var familyShared: Bool
+    }
+
+    /// Recompute from the full entitlement set. A revoked family-shared
+    /// transaction must not hide another still-valid purchase.
+    static func hasActivePro(productID: String, transactions: [Snapshot]) -> Bool {
+        transactions.contains { $0.productID == productID && !$0.revoked }
+    }
+}
+
 /// StoreKit 2 wrapper used by the MAS build. Direct and source builds compile
 /// the type but never start a purchase session.
 @MainActor

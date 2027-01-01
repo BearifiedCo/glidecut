@@ -2,9 +2,9 @@ name: Tests
 
 on:
   push:
-    branches: [main, feat/appstore-build]
+    branches: [main, feat/appstore-build, cursor/glidecut-v03-monetization-7fa9]
   pull_request:
-    branches: [main, feat/appstore-build]
+    branches: [main, feat/appstore-build, cursor/glidecut-v03-monetization-7fa9]
 
 permissions:
   contents: read

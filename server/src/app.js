@@ -11,6 +11,7 @@ import {
   rotateSession
 } from "./store.js";
 import { paddleEventId, verifyPaddleSignature } from "./paddle.js";
+import { persistStore } from "./persist.js";
 
 const MAGIC_TTL_MS = 15 * 60 * 1000;
 const MAX_BODY_BYTES = 64 * 1024;
@@ -33,7 +34,9 @@ export function createApp(options = {}) {
     verifyAppleNotification: options.verifyAppleNotification,
     verifyAppleAppTransaction: options.verifyAppleAppTransaction,
     verifyAppleIdentity: options.verifyAppleIdentity,
-    verifyAppleSignInNotification: options.verifyAppleSignInNotification
+    verifyAppleSignInNotification: options.verifyAppleSignInNotification,
+    emailSender: options.emailSender,
+    siwaRevoker: options.siwaRevoker
   };
 
   function entitlementFor(accountId) {
@@ -121,6 +124,8 @@ export function createApp(options = {}) {
         if (email.includes("@")) {
           const token = randomToken();
           store.magic.set(hashToken(token), { email, expiresAt: Date.now() + MAGIC_TTL_MS });
+          await persistStore(store);
+          if (config.emailSender) await config.emailSender.sendMagicLink(email, token);
           safeLog("magic_link_issued", { emailHash: hashToken(email).slice(0, 12) });
         }
         return send(res, 200, { ok: true });
@@ -137,6 +142,13 @@ export function createApp(options = {}) {
         store.magic.delete(hashToken(token));
         let account = store.emailIndex.has(record.email) ? store.accounts.get(store.emailIndex.get(record.email)) : null;
         if (!account) account = createAccount(store, { email: record.email });
+        if (record.claimGuest || json.claimGuest) {
+          const emailHash = hashToken(record.email);
+          for (const purchase of store.purchases.values()) {
+            if (!purchase.accountId && purchase.purchaserEmailHash === emailHash) purchase.accountId = account.id;
+          }
+        }
+        await persistStore(store);
         return send(res, 200, sessionResponse(account));
       }
 
@@ -147,6 +159,8 @@ export function createApp(options = {}) {
         const identity = await config.verifyAppleIdentity(json.identityToken);
         let account = store.appleIndex.has(identity.sub) ? store.accounts.get(store.appleIndex.get(identity.sub)) : null;
         if (!account) account = createAccount(store, { appleSub: identity.sub, email: identity.email ?? null });
+        if (json.appleRefreshToken) account.appleRefreshToken = json.appleRefreshToken;
+        await persistStore(store);
         return send(res, 200, sessionResponse(account));
       }
 
@@ -154,6 +168,7 @@ export function createApp(options = {}) {
         const header = req.headers.authorization ?? "";
         const token = header.startsWith("Bearer ") ? header.slice(7) : "";
         revokeAccess(store, token);
+        await persistStore(store);
         return send(res, 200, { ok: true });
       }
 
@@ -163,7 +178,11 @@ export function createApp(options = {}) {
         if (!(await limited(req, "refresh", accountHint, 30))) return send(res, 429, { error: "rate" });
         const rotated = rotateSession(store, String(json.refreshToken ?? ""));
         if (!rotated) return send(res, 401, { error: "unauthorized" });
-        if (rotated.reused) return send(res, 401, { error: "reuse" });
+        if (rotated.reused) {
+          await persistStore(store);
+          return send(res, 401, { error: "reuse" });
+        }
+        await persistStore(store);
         return send(res, 200, {
           accessToken: rotated.accessToken,
           refreshToken: rotated.refreshToken,
@@ -198,6 +217,7 @@ export function createApp(options = {}) {
           environment: decoded.environment ?? "Sandbox",
           revoked: Boolean(decoded.revocationDate)
         });
+        await persistStore(store);
         safeLog("apple_purchase_attached", { source: "apple" });
         return send(res, 200, { entitlement: entitlementFor(account.id) });
       }
@@ -209,17 +229,26 @@ export function createApp(options = {}) {
         const { json } = await readBody(req);
         const decoded = await config.verifyAppleAppTransaction(json.signedAppTransaction);
         const version = String(decoded.originalApplicationVersion ?? decoded.originalAppVersion ?? "");
-        if (decoded.bundleId !== config.bundleId || !(version === "0.2" || version.startsWith("0.2."))) {
+        const transactionId = decoded.appTransactionId ?? decoded.originalTransactionId;
+        if (decoded.bundleId !== config.bundleId || !(version === "0.2" || version.startsWith("0.2.")) || !transactionId) {
           return send(res, 403, { error: "legacy" });
         }
-        store.legacy.set(account.id, { source: "mas-app-transaction", createdAt: Date.now() });
+        const claimedBy = store.legacyByTransaction.get(transactionId);
+        if (claimedBy && claimedBy !== account.id) return send(res, 409, { error: "claimed" });
+        store.legacy.set(account.id, { source: "mas-app-transaction", transactionId, createdAt: Date.now() });
+        store.legacyByTransaction.set(transactionId, account.id);
+        await persistStore(store);
         return send(res, 200, { entitlement: entitlementFor(account.id) });
       }
 
       if (req.method === "POST" && url.pathname === "/v1/account/delete") {
         const account = accountFromAuth(req);
         if (!account) return send(res, 401, { error: "unauthorized" });
+        if (account.appleRefreshToken && config.siwaRevoker?.ready) {
+          await config.siwaRevoker.revoke(account.appleRefreshToken);
+        }
         deleteAccount(store, account.id);
+        await persistStore(store);
         safeLog("account_deleted", {});
         return send(res, 200, { ok: true });
       }
@@ -233,7 +262,6 @@ export function createApp(options = {}) {
         const eventId = paddleEventId(json);
         if (!eventId) return send(res, 400, { error: "event" });
         if (store.events.has(`paddle:${eventId}`)) return send(res, 200, { ok: true, duplicate: true });
-        store.events.add(`paddle:${eventId}`);
         const transactionId = json.data?.transaction_id ?? json.data?.id;
         const accountId = json.data?.custom_data?.account_id ?? null;
         if (accountId && (!UUID.test(accountId) || !store.accounts.has(accountId))) {
@@ -242,12 +270,14 @@ export function createApp(options = {}) {
         if (json.event_type === "transaction.completed" && transactionId) {
           const existing = store.purchases.get(transactionId);
           if (!existing) {
+            const purchaserEmail = String(json.data?.customer?.email ?? json.data?.email ?? "").trim().toLowerCase();
             store.purchases.set(transactionId, {
               accountId,
               source: "paddle",
               originalTransactionId: transactionId,
               productId: config.productId,
               environment: "production",
+              purchaserEmailHash: purchaserEmail ? hashToken(purchaserEmail) : null,
               revoked: false
             });
           }
@@ -259,6 +289,8 @@ export function createApp(options = {}) {
           const purchase = store.purchases.get(transactionId);
           if (purchase) purchase.revoked = true;
         }
+        store.events.add(`paddle:${eventId}`);
+        await persistStore(store);
         safeLog("paddle_webhook", { type: json.event_type });
         return send(res, 200, { ok: true });
       }
@@ -272,7 +304,6 @@ export function createApp(options = {}) {
         const eventId = decoded.notificationUUID;
         if (!eventId) return send(res, 400, { error: "event" });
         if (store.events.has(`apple:${eventId}`)) return send(res, 200, { ok: true, duplicate: true });
-        store.events.add(`apple:${eventId}`);
         const signedTransaction = decoded.data?.signedTransactionInfo;
         if (typeof signedTransaction !== "string") return send(res, 400, { error: "transaction" });
         const transaction = await config.verifyAppleTransaction(signedTransaction);
@@ -285,6 +316,8 @@ export function createApp(options = {}) {
           const purchase = store.purchases.get(original);
           if (purchase) purchase.revoked = false;
         }
+        store.events.add(`apple:${eventId}`);
+        await persistStore(store);
         safeLog("apple_webhook", { type: decoded.notificationType });
         return send(res, 200, { ok: true });
       }
@@ -303,11 +336,26 @@ export function createApp(options = {}) {
       }
 
       if (req.method === "POST" && url.pathname === "/v1/purchases/claim-guest") {
-        return send(res, 501, { error: "not_implemented", detail: "Guest-claim recovery is stubbed until Paddle and email are provisioned." });
+        if (!config.emailSender) return send(res, 501, { error: "not_implemented" });
+        const { json } = await readBody(req);
+        const email = String(json.email ?? "").trim().toLowerCase();
+        if (!(await limited(req, "claim-guest", hashToken(email || "none").slice(0, 16), 5))) {
+          return send(res, 429, { error: "rate" });
+        }
+        if (email.includes("@")) {
+          const token = randomToken();
+          store.magic.set(hashToken(token), { email, expiresAt: Date.now() + MAGIC_TTL_MS, claimGuest: true });
+          await persistStore(store);
+          await config.emailSender.sendMagicLink(email, token);
+        }
+        return send(res, 200, { ok: true });
       }
 
       if (req.method === "POST" && url.pathname === "/v1/auth/apple/revoke") {
-        return send(res, 501, { error: "not_implemented", detail: "Sign in with Apple token revocation is stubbed until the SIWA key is provisioned." });
+        if (!config.siwaRevoker?.ready) return send(res, 501, { error: "not_implemented" });
+        const { json } = await readBody(req);
+        await config.siwaRevoker.revoke(String(json.token ?? ""));
+        return send(res, 200, { ok: true });
       }
 
       return send(res, 404, { error: "not_found" });

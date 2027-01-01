@@ -30,10 +30,9 @@ Required environment variables are listed in `.env.example`. Generate the Ed2551
 
 The default limiter is in-memory and is only for tests and local runs. Production should provide a durable store, such as Upstash Redis or Vercel KV, that implements `hit(key, limit, windowMs)`.
 
-## Stubs
+## Persistence, email and recovery
 
-- `POST /v1/purchases/claim-guest` returns 501 until Paddle and email are provisioned.
-- `POST /v1/auth/apple/revoke` returns 501 until the Sign in with Apple key is provisioned.
+Production startup opens Postgres from `DATABASE_URL`, stores service state there, uses durable rate limits, and sends magic links through the email API key. Guest-claim recovery emails a magic link and attaches unowned Paddle purchases after the purchaser proves the email. Sign in with Apple revocation runs when the SIWA key is configured; otherwise the revoke route returns 501.
 
 ## Family Sharing
 
