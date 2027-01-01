@@ -12,6 +12,7 @@ enum RecordingFiles {
         case incompleteExport
         case alreadyExists
         case replacementFailed(backup: URL?)
+        case crossVolumeReplacementUnavailable
 
         var errorDescription: String? {
             switch self {
@@ -33,9 +34,11 @@ enum RecordingFiles {
                 return "Another file appeared at this location. Choose a new name or confirm replacement."
             case .replacementFailed(let backup):
                 if let backup {
-                    return "The export couldn't be saved, and the previous file couldn't be restored. A copy of the previous file is at \(backup.path)."
+                    return "The export couldn't be saved. A copy of the previous file is at \(backup.path)."
                 }
                 return "The export couldn't be saved. The previous file was kept unchanged."
+            case .crossVolumeReplacementUnavailable:
+                return "Glidecut can't safely replace an existing file on another disk. The existing file was left unchanged. Choose a new filename, or save on the same disk."
             }
         }
     }
@@ -374,8 +377,9 @@ enum RecordingFiles {
         }
 
         // Another volume, such as an external disk chosen in the save panel.
-        // Renaming across volumes fails. The existing destination is never
-        // removed or truncated until the new data is fully written and verified.
+        // Renaming across volumes fails. An existing destination is never
+        // written in place. It is replaced only by an atomic swap of a staged,
+        // verified copy, or the replacement is refused.
         if existing == nil {
             try createExclusive(temporary, at: destination)
         } else {
@@ -386,8 +390,8 @@ enum RecordingFiles {
 
     /// Test hook: when set, a cross-volume copy throws after this many bytes.
     nonisolated(unsafe) static var testFailCopyAfterBytes: Int?
-    /// Test hook: skip the atomic replacement so the backup path is exercised.
-    nonisolated(unsafe) static var testForceBackupReplace = false
+    /// Test hook: simulate the sandbox refusing the atomic replacement.
+    nonisolated(unsafe) static var testSimulateUnavailableAtomicReplace = false
 
     private static func posixError(_ code: Int32, at url: URL) -> NSError {
         NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: url.path])
@@ -411,90 +415,94 @@ enum RecordingFiles {
         }
     }
 
-    /// Replaces an existing file on another volume.
-    /// 1. Copy the new data into a replacement directory on the destination's
-    ///    volume, then swap it in with replaceItemAt, which is atomic.
-    /// 2. If the sandbox refuses that, keep a backup of the existing file in
-    ///    the app container, write the new data into the existing file, and
-    ///    verify it. On any failure, restore the original from the backup.
+    /// Replaces an existing file on another volume without writing into it.
+    /// The new data is staged in a replacement directory on the destination's
+    /// volume and verified, then swapped in with replaceItemAt. If the sandbox
+    /// does not allow that staging or swap, the replacement is refused and the
+    /// existing file is left untouched.
     private static func replaceAcrossVolumes(_ source: URL, at destination: URL) throws {
-        if try atomicReplace(source, at: destination) { return }
-        try replaceWithBackup(source, at: destination)
-    }
-
-    /// Returns true when the destination now holds the new data. Returns false
-    /// when the atomic path was unavailable and the destination is unchanged.
-    private static func atomicReplace(_ source: URL, at destination: URL) throws -> Bool {
-        if testForceBackupReplace { return false }
         let fm = FileManager.default
+        if testSimulateUnavailableAtomicReplace { throw FileError.crossVolumeReplacementUnavailable }
         guard let directory = try? fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
-                                          appropriateFor: destination, create: true) else { return false }
+                                          appropriateFor: destination, create: true) else {
+            throw FileError.crossVolumeReplacementUnavailable
+        }
         defer { try? fm.removeItem(at: directory) }
         let staged = directory.appendingPathComponent(destination.lastPathComponent)
-        guard let before = try? Data(contentsOf: destination) else { return false }
+        let fd = open(staged.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o644))
+        guard fd >= 0 else { throw FileError.crossVolumeReplacementUnavailable }
         do {
-            try fm.copyItem(at: source, to: staged)
+            try copyContents(of: source, to: fd)
             try verifyCopy(of: source, at: staged)
         } catch {
-            return false
+            // The destination has not been touched. Report the copy failure.
+            throw error
         }
+
+        let backup = try durableBackup(of: destination)
         do {
             _ = try fm.replaceItemAt(destination, withItemAt: staged)
         } catch {
-            // Use the backup path only if the original is still intact.
-            if (try? Data(contentsOf: destination)) == before { return false }
-            throw FileError.replacementFailed(backup: nil)
-        }
-        do {
-            try verifyCopy(of: source, at: destination)
-        } catch {
-            // The swap happened but the result does not match. Put the original
-            // bytes back through the chosen file rather than leaving a bad export.
-            try? before.write(to: destination)
-            throw FileError.replacementFailed(backup: nil)
-        }
-        return true
-    }
-
-    private static func replaceWithBackup(_ source: URL, at destination: URL) throws {
-        let fm = FileManager.default
-        let backupDirectory = fm.temporaryDirectory.appendingPathComponent("GlidecutExportBackups", isDirectory: true)
-        try fm.createDirectory(at: backupDirectory, withIntermediateDirectories: true,
-                               attributes: [.posixPermissions: 0o700])
-        let backup = backupDirectory.appendingPathComponent("\(UUID().uuidString)-\(destination.lastPathComponent)")
-        do {
-            try fm.copyItem(at: destination, to: backup)
-        } catch {
-            throw FileError.replacementFailed(backup: nil)
-        }
-        guard (try? Data(contentsOf: backup)) == (try? Data(contentsOf: destination)) else {
-            try? fm.removeItem(at: backup)
-            throw FileError.replacementFailed(backup: nil)
-        }
-        do {
-            let fd = open(destination.path, O_WRONLY | O_NOFOLLOW | O_CLOEXEC)
-            guard fd >= 0 else { throw posixError(errno, at: destination) }
-            // Overwrite from the start, then trim. The backup holds the original.
-            try copyContents(of: source, to: fd, truncateAfter: true)
-            try verifyCopy(of: source, at: destination)
-        } catch {
-            if restore(backup, to: destination) {
-                try? fm.removeItem(at: backup)
-                throw FileError.replacementFailed(backup: nil)
+            let intact: Bool
+            do {
+                intact = try contentsEqual(destination, backup)
+            } catch {
+                throw FileError.replacementFailed(backup: backup)
             }
+            if intact {
+                try? fm.removeItem(at: backup)
+                throw FileError.crossVolumeReplacementUnavailable
+            }
+            throw FileError.replacementFailed(backup: backup)
+        }
+        do {
+            try verifyCopy(of: source, at: destination)
+        } catch {
+            // The swap already replaced the file. Do not write the original
+            // back in place. Keep the durable backup and name it in the error.
             throw FileError.replacementFailed(backup: backup)
         }
         try? fm.removeItem(at: backup)
     }
 
-    private static func restore(_ backup: URL, to destination: URL) -> Bool {
-        guard let fd = Optional(open(destination.path, O_WRONLY | O_NOFOLLOW | O_CLOEXEC)), fd >= 0 else { return false }
+    /// Copies the existing destination into Application Support in the app
+    /// container and checks the copy matches. The destination is only read.
+    private static func durableBackup(of destination: URL) throws -> URL {
+        let fm = FileManager.default
+        let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                 appropriateFor: nil, create: true)
+        let directory = support.appendingPathComponent("Glidecut/ExportBackups", isDirectory: true)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true,
+                               attributes: [.posixPermissions: 0o700])
+        let backup = directory.appendingPathComponent("\(UUID().uuidString)-\(destination.lastPathComponent)")
         do {
-            try copyContents(of: backup, to: fd, truncateAfter: true, injectingFailure: false)
+            try fm.copyItem(at: destination, to: backup)
+            guard try contentsEqual(backup, destination) else {
+                try? fm.removeItem(at: backup)
+                throw FileError.replacementFailed(backup: nil)
+            }
+        } catch let error as FileError {
+            throw error
         } catch {
-            return false
+            try? fm.removeItem(at: backup)
+            throw FileError.replacementFailed(backup: nil)
         }
-        return (try? Data(contentsOf: backup)) == (try? Data(contentsOf: destination))
+        return backup
+    }
+
+    /// Compares two files in chunks. A read failure throws instead of comparing
+    /// as equal.
+    private static func contentsEqual(_ left: URL, _ right: URL) throws -> Bool {
+        let a = try FileHandle(forReadingFrom: left)
+        defer { try? a.close() }
+        let b = try FileHandle(forReadingFrom: right)
+        defer { try? b.close() }
+        while true {
+            let leftChunk = try a.read(upToCount: 1 << 20) ?? Data()
+            let rightChunk = try b.read(upToCount: 1 << 20) ?? Data()
+            if leftChunk != rightChunk { return false }
+            if leftChunk.isEmpty { return true }
+        }
     }
 
     /// Checks the written file is a regular file of the same size and the same
@@ -502,31 +510,26 @@ enum RecordingFiles {
     private static func verifyCopy(of source: URL, at written: URL) throws {
         guard let a = try attributes(written), a.isRegularFile == true,
               let expected = try attributes(source), a.fileSize == expected.fileSize,
-              try Data(contentsOf: written) == Data(contentsOf: source) else {
+              try contentsEqual(written, source) else {
             throw FileError.incompleteExport
         }
     }
 
     /// Copies into an open descriptor and closes it.
-    private static func copyContents(of source: URL, to fd: Int32, truncateAfter: Bool = false,
-                                     injectingFailure: Bool = true) throws {
+    private static func copyContents(of source: URL, to fd: Int32) throws {
         let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         defer { try? output.close() }
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
         var written = 0
-        let limit = injectingFailure ? testFailCopyAfterBytes : nil
         while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
-            if let limit, written + chunk.count > limit {
+            if let limit = testFailCopyAfterBytes, written + chunk.count > limit {
                 let allowed = max(0, limit - written)
                 if allowed > 0 { try output.write(contentsOf: chunk.prefix(allowed)) }
                 throw POSIXError(.EIO)
             }
             try output.write(contentsOf: chunk)
             written += chunk.count
-        }
-        if truncateAfter {
-            guard ftruncate(fd, off_t(written)) == 0 else { throw posixError(errno, at: source) }
         }
         try output.synchronize()
     }

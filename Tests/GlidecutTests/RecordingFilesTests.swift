@@ -412,36 +412,35 @@ final class RecordingFilesTests: XCTestCase {
         XCTAssertEqual(try files.contentsOfDirectory(atPath: folder.path), ["Existing.mp4"])
     }
 
-    func testSecondVolumeBackupOverwriteSucceeds() throws {
+    func testSecondVolumeRefusesReplaceWhenAtomicSwapIsUnavailable() throws {
         let folder = try secondVolume()
         defer { try? files.removeItem(at: folder) }
-        RecordingFiles.testForceBackupReplace = true
-        defer { RecordingFiles.testForceBackupReplace = false }
+        RecordingFiles.testSimulateUnavailableAtomicReplace = true
+        defer { RecordingFiles.testSimulateUnavailableAtomicReplace = false }
         let target = folder.appendingPathComponent("Existing.mp4")
-        try Data("a much longer previous export than the new one".utf8).write(to: target)
+        let before = Data("a much longer previous export that must stay untouched".utf8)
+        try before.write(to: target)
         let staged = try stagedExport("short")
-        try RecordingFiles.publish(staged, to: target, protecting: original, allowReplacement: true)
-        XCTAssertEqual(try Data(contentsOf: target), Data("short".utf8))
+        XCTAssertThrowsError(try RecordingFiles.publish(staged, to: target, protecting: original, allowReplacement: true)) { error in
+            guard case RecordingFiles.FileError.crossVolumeReplacementUnavailable = error else {
+                return XCTFail("Unexpected error: \(error)")
+            }
+            XCTAssertTrue(error.localizedDescription.contains("Choose a new filename"))
+        }
+        XCTAssertEqual(try Data(contentsOf: target), before)
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: folder.path), ["Existing.mp4"])
     }
 
     func testSecondVolumeFailureMidCopyKeepsOriginalByteIdentical() throws {
         let folder = try secondVolume()
         defer { try? files.removeItem(at: folder) }
-        RecordingFiles.testForceBackupReplace = true
         RecordingFiles.testFailCopyAfterBytes = 5
-        defer {
-            RecordingFiles.testForceBackupReplace = false
-            RecordingFiles.testFailCopyAfterBytes = nil
-        }
+        defer { RecordingFiles.testFailCopyAfterBytes = nil }
         let target = folder.appendingPathComponent("Existing.mp4")
         let before = Data("original export that must survive a failed replacement".utf8)
         try before.write(to: target)
         let staged = try stagedExport("replacement data that fails partway through the copy")
-        XCTAssertThrowsError(try RecordingFiles.publish(staged, to: target, protecting: original, allowReplacement: true)) { error in
-            guard case RecordingFiles.FileError.replacementFailed = error else {
-                return XCTFail("Unexpected error: \(error)")
-            }
-        }
+        XCTAssertThrowsError(try RecordingFiles.publish(staged, to: target, protecting: original, allowReplacement: true))
         XCTAssertEqual(try Data(contentsOf: target), before)
         XCTAssertEqual(try files.contentsOfDirectory(atPath: folder.path), ["Existing.mp4"])
     }
