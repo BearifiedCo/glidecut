@@ -2,7 +2,7 @@
 
 ## Report a concern
 
-Use a private reporting channel listed by the project maintainer. If none is available, [ask Bearified](https://www.bearified.co/#colophon) for a private channel. Leave the details out of the contact request and public issues. This source preview has no designated reporting inbox.
+Report security vulnerabilities privately through [GitHub private vulnerability reporting](https://github.com/BearifiedCo/glidecut/security/advisories/new), our primary reporting channel. As an alternative for security reports only, email [security@glidecut.app](mailto:security@glidecut.app); if you cannot reach us by email, use GitHub. Leave vulnerability details out of public issues and other contact requests.
 
 Include the Glidecut version, macOS version, a short description of the impact and the smallest steps that reproduce it with fictional content. Describe which permissions and inputs were enabled. Remove usernames, paths, device IDs and window titles from diagnostics. Keep real recordings, credentials and raw logs out of public issues and patches.
 

@@ -82,11 +82,19 @@ for path in "${files[@]}"; do
         *)
             iconv -f UTF-8 -t UTF-8 "$target" | tr -d '\000' | cmp -s "$target" - ||
                 fail "Invalid text or binary content ($path)."
-            if grep -aEiq "$sensitive" "$target"; then
+            scan_target="$target"
+            if [[ "$path" == SECURITY.md ]]; then
+                # Allow only the designated public security contact in this file.
+                scan_target="$stage/.security-scan"
+                public_security_user=security
+                sed -e "s|\[$public_security_user@glidecut\.app\](mailto:$public_security_user@glidecut\.app)|security contact|g" "$target" > "$scan_target"
+            fi
+            if grep -aEiq "$sensitive" "$scan_target"; then
                 fail "Review a possible private reference in $path."
             else
                 [[ $? -eq 1 ]] || fail "Could not scan $path."
             fi
+            if [[ "$path" == SECURITY.md ]]; then rm -f "$stage/.security-scan"; fi
             ;;
     esac
     case "$path" in
