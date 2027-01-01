@@ -64,8 +64,8 @@ enum FeatureGate {
 
     static func clampedZoom(_ amount: Double, enabled: Bool, tier: AccessTier) -> Double {
         guard enabled else { return amount }
-        if tier.allows(.adjustableZoom) {
-            return proZoomAmounts.contains(amount) ? amount : freeZoom
+        if tier.allows(.adjustableZoom) || !BuildChannel.current.isOfficial {
+            return amount
         }
         return freeZoom
     }
