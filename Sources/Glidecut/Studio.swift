@@ -11,6 +11,7 @@ final class Studio {
 
     let browser: SourceBrowser
     let inputs = LiveInputs()
+    let entitlements = EntitlementController()
     let quitAfterSave = RecordingQuit()
     private(set) var phase = Phase.ready {
         didSet { statusControl?.refresh() }
@@ -46,6 +47,7 @@ final class Studio {
 
     init(browser: SourceBrowser) {
         self.browser = browser
+        browser.limitToHD = FeatureGate.recordingLimitToHD(userWantsHDLimit: false, tier: entitlements.tier)
         recorder.onInterruption = { [weak self] error in self?.finish(interruption: error) }
         cursor.ignorePointer = { [weak self] in
             self?.statusControl?.containsPointer == true || self?.monitorPanel?.containsPointer == true
@@ -184,7 +186,8 @@ final class Studio {
                     cameraPanel = panel
                 }
                 // Both the stream and cursor normalization use the same rounded canvas.
-                let canvas = CaptureSettings.pixelSize(for: source.filter, limitToHD: browser.limitToHD)
+                let limitToHD = FeatureGate.recordingLimitToHD(userWantsHDLimit: browser.limitToHD, tier: entitlements.tier)
+                let canvas = CaptureSettings.pixelSize(for: source.filter, limitToHD: limitToHD)
                 try Task.checkCancellation()
                 attemptedMovie = url
                 try await recorder.start(source: source, size: canvas, systemAudio: browser.systemAudio,
@@ -383,13 +386,18 @@ final class Studio {
                 catch { notes.append("Couldn’t read the paired camera movie or its timing. Opening the screen alone.") }
             }
             var movie = MovieEditor(url: url, info: info, samples: points, camera: overlay)
+            movie.accessTier = entitlements.tier
+            movie.applyAccessFallbacks()
             do { try await movie.prepare() }
             catch where overlay != nil {
                 notes.append("Camera preview is unavailable. " + error.localizedDescription)
                 movie = MovieEditor(url: url, info: info, samples: points)
+                movie.accessTier = entitlements.tier
+                movie.applyAccessFallbacks()
                 try await movie.prepare()
             }
             movie.onError = { [weak self] error in self?.message = error.localizedDescription }
+            movie.onProFeature = { [weak self] feature in _ = self?.entitlements.request(feature) }
             editor = movie
         } catch {
             notes.append("Couldn’t open \(url.lastPathComponent). " + error.localizedDescription)

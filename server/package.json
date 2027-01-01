@@ -1,0 +1,16 @@
+{
+  "name": "glidecut-entitlements",
+  "version": "0.3.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "start": "node src/server.js"
+  },
+  "dependencies": {
+    "@apple/app-store-server-library": "^1.6.0"
+  }
+}

@@ -5,7 +5,7 @@ Glidecut is a native macOS recorder and single-clip editor. Capture a display or
 
 ## Source and support
 
-The complete recorder and editor build from this source tree. Every capture and editing feature works offline without an account, network service, license key or payment. Glidecut is released under the [MIT license](LICENSE).
+The complete recorder and editor build from this source tree. Source builds keep every feature available under the [MIT license](LICENSE). Official Mac App Store and direct builds keep free recording and 1080p export, and gate the Pro features listed in the v0.3 plan. An account is optional.
 
 For a bug report or feature request, see [Contributing](CONTRIBUTING.md). You can also [contact Bearified](https://www.bearified.co/#colophon) about Glidecut. Please leave out private recordings and logs. See [Security](SECURITY.md) for handling private test material and the [release checklist](docs/Release.md) for distribution steps.
 

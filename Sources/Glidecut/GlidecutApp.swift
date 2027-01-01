@@ -13,6 +13,7 @@ struct GlidecutApp: App {
                 .onAppear {
                     delegate.studio = studio
                     studio.installStatusControl()
+                    Task { await studio.entitlements.start() }
                 }
                 .windowDismissBehavior(studio.busy ? .disabled : .automatic)
                 .preferredColorScheme(.dark)
@@ -40,6 +41,13 @@ struct GlidecutApp: App {
                 Button("Export Movie…") { studio.editor?.saveAs() }
                     .keyboardShortcut("e")
                     .disabled(studio.busy || studio.editor == nil || studio.editor?.updating == true)
+            }
+            CommandMenu("Pro") {
+                Button("GlideCut Pro") { studio.entitlements.paywallFeature = .fourK }
+                Button("Account…") { studio.entitlements.showAccount = true }
+                if BuildChannel.current.isMacAppStore {
+                    Button("Restore Purchases") { Task { await studio.entitlements.restore() } }
+                }
             }
             CommandMenu("Recording") {
                 Button(studio.phase == .recording ? "Stop and Save" : "Start Recording") {

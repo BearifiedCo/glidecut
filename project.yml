@@ -48,6 +48,8 @@ targets:
         NSPrincipalClass: NSApplication
         NSHighResolutionCapable: true
         ITSAppUsesNonExemptEncryption: false
+        GlideCutProProductID: studio.glidecut.mac.pro
+        GlideCutAccountAPIHost: accounts.glidecut.app
         NSScreenCaptureUsageDescription: Choose a display or window to preview and record it locally.
         NSAudioCaptureUsageDescription: Show a live level and record playback from your Mac when you turn on system audio.
         NSMicrophoneUsageDescription: Show a live level and record your voice from the microphone you select.
@@ -61,8 +63,9 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: script/Glidecut.entitlements
         ENABLE_HARDENED_RUNTIME: YES
-        MARKETING_VERSION: "0.2"
-        CURRENT_PROJECT_VERSION: "7"
+        MARKETING_VERSION: "0.3"
+        CURRENT_PROJECT_VERSION: "8"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) GLIDECUT_MAS"
         INFOPLIST_FILE: script/AppStore-Info.plist
         GENERATE_INFOPLIST_FILE: NO
         COMBINE_HIDPI_IMAGES: YES

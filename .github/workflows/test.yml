@@ -2,9 +2,9 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/appstore-build]
   pull_request:
-    branches: [main]
+    branches: [main, feat/appstore-build]
 
 permissions:
   contents: read
@@ -25,4 +25,42 @@ jobs:
           swift --version
 
       - name: Run Swift tests
-        run: swift test
+        run: swift test -Xswiftc -warnings-as-errors
+
+      - name: Check MAS entitlement allowlist
+        run: bash script/check_mas_entitlements.sh script/Glidecut.entitlements
+
+  entitlements:
+    name: entitlement service
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: npm install
+      - run: npm test
+
+  mas-binary:
+    name: MAS binary scan
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build unsigned MAS app
+        run: |
+          xcodebuild -project Glidecut.xcodeproj -scheme Glidecut -configuration Release \
+            -derivedDataPath /tmp/GlidecutDerived archive CODE_SIGNING_ALLOWED=NO
+      - name: Scan MAS binary
+        run: |
+          binary=$(find /tmp/GlidecutDerived -name Glidecut -type f | head -n 1)
+          bash script/check_mas_binary.sh "$binary"
+          bash script/check_mas_entitlements.sh script/Glidecut.entitlements

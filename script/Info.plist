@@ -21,5 +21,8 @@
     <key>NSCameraUsageDescription</key>
     <string>Preview your camera and record it locally, either on screen or as a separate editable overlay.</string>
     <key>NSCameraUseContinuityCameraDeviceType</key><true/>
+    <key>ITSAppUsesNonExemptEncryption</key><false/>
+    <key>GlideCutProProductID</key><string>studio.glidecut.mac.pro</string>
+    <key>GlideCutAccountAPIHost</key><string>accounts.glidecut.app</string>
 </dict>
 </plist>

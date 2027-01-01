@@ -44,6 +44,21 @@
 		F94F2B9F4F777299A04950D9 /* GlidecutApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 937B525F366D75DCBCF1F406 /* GlidecutApp.swift */; };
 		F9677F08CCD9F5FCAE8F18C8 /* SourceBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD084DFDE0F1E96E6F80F682 /* SourceBrowser.swift */; };
 		FE569BC5047C4D6FA57056E0 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = F77ED9737D7A9A8C07B1EB54 /* PrivacyInfo.xcprivacy */; };
+		FCC3C9925BF743259AD95B1E /* BuildChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA6FC988A0B64CE39D635181 /* BuildChannel.swift */; };
+		AC4502A7C9BD4182B6A62D11 /* FeatureGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36986D8D87524CE4BF7EEF62 /* FeatureGate.swift */; };
+		DCCE5C5BE4804026BA3F5CF9 /* EntitlementToken.swift in Sources */ = {isa = PBXBuildFile; fileRef = 253408E130D141EFAC8AE961 /* EntitlementToken.swift */; };
+		E0068B1B6E914116BB4738AB /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 853BC26686CB461E94064703 /* KeychainStore.swift */; };
+		CD12FEEFB1FF43C489CECFFB /* LegacyGrant.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44E95DABD3DC4B49A9642DD7 /* LegacyGrant.swift */; };
+		F3D697C11B5F42758654B742 /* NetworkAllowlist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 307D0F37ED5444CEA71BBD2D /* NetworkAllowlist.swift */; };
+		CB74296263E34F22BB6FD831 /* StoreKitPurchases.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3527EB4CB7A143B1A86A172A /* StoreKitPurchases.swift */; };
+		BAC6FA36A9864C9A91D1F29B /* AccountClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02038A0541D148CCA853C26F /* AccountClient.swift */; };
+		5DF9A4654BBD4FDCA9354C6B /* ChinaPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE623591BBD740C9928C79BB /* ChinaPrivacy.swift */; };
+		164BBEC8686E4A37AECE8153 /* DirectUpdates.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D7E3F49C0404222865D2C6C /* DirectUpdates.swift */; };
+		F28F6AF33004431B8A82C81E /* EntitlementController.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCC3FD8E756D42B798B5E502 /* EntitlementController.swift */; };
+		1CCEE6E2951A460FB4DDCBB9 /* ExportPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05E2D5DCBF1E4B6C89D0AE81 /* ExportPolicy.swift */; };
+		E9208D976C90410BB8063B9E /* ProjectFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = F86FE3000FBD431AAD141AA2 /* ProjectFile.swift */; };
+		A016837451324F9B81DC62BE /* PaywallView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64B8FB3C0702420282F5674C /* PaywallView.swift */; };
+		79EA423AECA44B80AA92B745 /* AccountViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F988FC1158054122BE2C183A /* AccountViews.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -85,6 +100,21 @@
 		F769D784EBAB734BFBF0362C /* InputDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputDevices.swift; sourceTree = "<group>"; };
 		F77ED9737D7A9A8C07B1EB54 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		F7A219EEE1EE909A706167A3 /* LiveInputs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveInputs.swift; sourceTree = "<group>"; };
+		AA6FC988A0B64CE39D635181 /* BuildChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BuildChannel.swift; sourceTree = "<group>"; };
+		36986D8D87524CE4BF7EEF62 /* FeatureGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FeatureGate.swift; sourceTree = "<group>"; };
+		253408E130D141EFAC8AE961 /* EntitlementToken.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntitlementToken.swift; sourceTree = "<group>"; };
+		853BC26686CB461E94064703 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		44E95DABD3DC4B49A9642DD7 /* LegacyGrant.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyGrant.swift; sourceTree = "<group>"; };
+		307D0F37ED5444CEA71BBD2D /* NetworkAllowlist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkAllowlist.swift; sourceTree = "<group>"; };
+		3527EB4CB7A143B1A86A172A /* StoreKitPurchases.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StoreKitPurchases.swift; sourceTree = "<group>"; };
+		02038A0541D148CCA853C26F /* AccountClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountClient.swift; sourceTree = "<group>"; };
+		EE623591BBD740C9928C79BB /* ChinaPrivacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChinaPrivacy.swift; sourceTree = "<group>"; };
+		4D7E3F49C0404222865D2C6C /* DirectUpdates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DirectUpdates.swift; sourceTree = "<group>"; };
+		FCC3FD8E756D42B798B5E502 /* EntitlementController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntitlementController.swift; sourceTree = "<group>"; };
+		05E2D5DCBF1E4B6C89D0AE81 /* ExportPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportPolicy.swift; sourceTree = "<group>"; };
+		F86FE3000FBD431AAD141AA2 /* ProjectFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectFile.swift; sourceTree = "<group>"; };
+		64B8FB3C0702420282F5674C /* PaywallView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaywallView.swift; sourceTree = "<group>"; };
+		F988FC1158054122BE2C183A /* AccountViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountViews.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -128,6 +158,7 @@
 				46C2CC5097A292A11C9ED704 /* MoviePipeline.swift */,
 				D48476519A27BCFC5756C32F /* Playback.swift */,
 				48688911380469E2FE727104 /* Zoom.swift */,
+				F86FE3000FBD431AAD141AA2 /* ProjectFile.swift */,
 			);
 			path = Editing;
 			sourceTree = "<group>";
@@ -140,6 +171,7 @@
 				9DCA54990B8CC2816E02B4BE /* RecordingFiles.swift */,
 				10A4EC4C26913521B4B345C5 /* Studio.swift */,
 				9F373ABB225C46C073B86627 /* Capture */,
+				3DC4C888C4BC496EA7DB2DA7 /* Monetization */,
 				2A937914D975D37C0EEC0F9D /* Editing */,
 				A70C177A3E2EB58829660ECE /* UI */,
 			);
@@ -184,6 +216,8 @@
 				E7CE529FD97CB0BBA59A5BEA /* Style.swift */,
 				4E1C6D56CA925B191E6A0DCC /* TrimTimeline.swift */,
 				1F55EC6E9202925523B8E751 /* Workspace.swift */,
+				64B8FB3C0702420282F5674C /* PaywallView.swift */,
+				F988FC1158054122BE2C183A /* AccountViews.swift */,
 			);
 			path = UI;
 			sourceTree = "<group>";
@@ -194,6 +228,25 @@
 				F77ED9737D7A9A8C07B1EB54 /* PrivacyInfo.xcprivacy */,
 			);
 			path = script;
+			sourceTree = "<group>";
+		};
+		3DC4C888C4BC496EA7DB2DA7 /* Monetization */ = {
+			isa = PBXGroup;
+			children = (
+				AA6FC988A0B64CE39D635181 /* BuildChannel.swift */,
+				36986D8D87524CE4BF7EEF62 /* FeatureGate.swift */,
+				253408E130D141EFAC8AE961 /* EntitlementToken.swift */,
+				853BC26686CB461E94064703 /* KeychainStore.swift */,
+				44E95DABD3DC4B49A9642DD7 /* LegacyGrant.swift */,
+				307D0F37ED5444CEA71BBD2D /* NetworkAllowlist.swift */,
+				3527EB4CB7A143B1A86A172A /* StoreKitPurchases.swift */,
+				02038A0541D148CCA853C26F /* AccountClient.swift */,
+				EE623591BBD740C9928C79BB /* ChinaPrivacy.swift */,
+				4D7E3F49C0404222865D2C6C /* DirectUpdates.swift */,
+				FCC3FD8E756D42B798B5E502 /* EntitlementController.swift */,
+				05E2D5DCBF1E4B6C89D0AE81 /* ExportPolicy.swift */,
+			);
+			path = Monetization;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -303,6 +356,21 @@
 				C5BCAED12391DC4B979917BB /* TrimTimeline.swift in Sources */,
 				9F346341F03C91A890DC1FFE /* Workspace.swift in Sources */,
 				E79A8B7BFD5C71D1C9279B6A /* Zoom.swift in Sources */,
+				FCC3C9925BF743259AD95B1E /* BuildChannel.swift in Sources */,
+				AC4502A7C9BD4182B6A62D11 /* FeatureGate.swift in Sources */,
+				DCCE5C5BE4804026BA3F5CF9 /* EntitlementToken.swift in Sources */,
+				E0068B1B6E914116BB4738AB /* KeychainStore.swift in Sources */,
+				CD12FEEFB1FF43C489CECFFB /* LegacyGrant.swift in Sources */,
+				F3D697C11B5F42758654B742 /* NetworkAllowlist.swift in Sources */,
+				CB74296263E34F22BB6FD831 /* StoreKitPurchases.swift in Sources */,
+				BAC6FA36A9864C9A91D1F29B /* AccountClient.swift in Sources */,
+				5DF9A4654BBD4FDCA9354C6B /* ChinaPrivacy.swift in Sources */,
+				164BBEC8686E4A37AECE8153 /* DirectUpdates.swift in Sources */,
+				F28F6AF33004431B8A82C81E /* EntitlementController.swift in Sources */,
+				1CCEE6E2951A460FB4DDCBB9 /* ExportPolicy.swift in Sources */,
+				E9208D976C90410BB8063B9E /* ProjectFile.swift in Sources */,
+				A016837451324F9B81DC62BE /* PaywallView.swift in Sources */,
+				79EA423AECA44B80AA92B745 /* AccountViews.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -379,7 +447,7 @@
 				CODE_SIGN_ENTITLEMENTS = script/Glidecut.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = 3Q3AMVX3Q4;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -388,10 +456,11 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.2;
+				MARKETING_VERSION = 0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.glidecut.mac;
 				PRODUCT_NAME = Glidecut;
 				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) GLIDECUT_MAS";
 				SWIFT_STRICT_CONCURRENCY = minimal;
 			};
 			name = Release;
@@ -403,7 +472,7 @@
 				CODE_SIGN_ENTITLEMENTS = script/Glidecut.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
-				CURRENT_PROJECT_VERSION = 7;
+				CURRENT_PROJECT_VERSION = 8;
 				DEVELOPMENT_TEAM = 3Q3AMVX3Q4;
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = NO;
@@ -412,10 +481,11 @@
 					"$(inherited)",
 					"@executable_path/../Frameworks",
 				);
-				MARKETING_VERSION = 0.2;
+				MARKETING_VERSION = 0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = studio.glidecut.mac;
 				PRODUCT_NAME = Glidecut;
 				SDKROOT = macosx;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG GLIDECUT_MAS";
 				SWIFT_STRICT_CONCURRENCY = minimal;
 			};
 			name = Debug;
