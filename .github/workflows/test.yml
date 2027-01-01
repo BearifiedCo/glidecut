@@ -61,13 +61,17 @@ jobs:
             -derivedDataPath /tmp/GlidecutDerived archive CODE_SIGNING_ALLOWED=NO
       - name: Scan MAS binary
         run: |
+          echo "Derived data listing:"
+          ls -la /tmp/GlidecutDerived || true
+          find /tmp/GlidecutDerived -name 'Glidecut.app*' -print || true
           known="/tmp/GlidecutDerived/Build/Intermediates.noindex/ArchiveIntermediates/Glidecut/InstallationBuildProductsLocation/Applications/Glidecut.app"
-          if [[ -d "$known" ]]; then
+          app=""
+          if [[ -e "$known" ]]; then
             app="$known"
           else
-            app=$(find /tmp/GlidecutDerived -type d -name Glidecut.app -not -path '*dSYM*' | head -n 1)
+            app=$(find /tmp/GlidecutDerived -name 'Glidecut.app' -not -path '*dSYM*' -print | head -n 1)
           fi
-          if [[ -z "${app:-}" || ! -d "$app" || "$(basename "$app")" != "Glidecut.app" ]]; then
+          if [[ -z "${app:-}" || ! -e "$app/Contents/MacOS/Glidecut" ]]; then
             echo "Could not find the archived Glidecut.app bundle." >&2
             exit 1
           fi
