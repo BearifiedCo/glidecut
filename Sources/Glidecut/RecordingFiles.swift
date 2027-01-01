@@ -11,6 +11,8 @@ enum RecordingFiles {
         case unsafeDestination
         case incompleteExport
         case alreadyExists
+        case replacementFailed(backup: URL?)
+        case crossVolumeReplacementUnavailable
 
         var errorDescription: String? {
             switch self {
@@ -30,6 +32,13 @@ enum RecordingFiles {
                 return "The exported movie is missing or empty. The destination was left unchanged."
             case .alreadyExists:
                 return "Another file appeared at this location. Choose a new name or confirm replacement."
+            case .replacementFailed(let backup):
+                if let backup {
+                    return "The export couldn't be saved. A copy of the previous file is at \(backup.path)."
+                }
+                return "The export couldn't be saved. The previous file was kept unchanged."
+            case .crossVolumeReplacementUnavailable:
+                return "Glidecut can't safely replace an existing file on another disk. The existing file was left unchanged. Choose a new filename, or save on the same disk."
             }
         }
     }
@@ -304,6 +313,23 @@ enum RecordingFiles {
         error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile
     }
 
+    /// A new export staging file in this app's temporary directory, which is
+    /// inside the sandbox container. The caller removes it after publishing.
+    static func exportStagingURL(id: UUID) -> URL {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GlidecutExports", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        return directory.appendingPathComponent("\(id.uuidString).mp4")
+    }
+
+    private static func sameVolume(_ a: URL, _ b: URL) -> Bool {
+        let keys: Set<URLResourceKey> = [.volumeIdentifierKey]
+        guard let left = try? a.resourceValues(forKeys: keys).volumeIdentifier,
+              let right = try? b.resourceValues(forKeys: keys).volumeIdentifier else { return false }
+        return left.isEqual(right)
+    }
+
     /// Publish the completed sibling file atomically. Never remove the old
     /// destination first, including when the user authorized replacement.
     static func publish(_ temporary: URL, to destination: URL, protecting original: URL,
@@ -337,14 +363,175 @@ enum RecordingFiles {
             throw FileError.unsafeDestination
         }
 
-        // RENAME_EXCL closes the race between checking a new name and saving.
-        let flags = allowReplacement ? 0 : UInt32(RENAME_EXCL)
-        if renamex_np(temporary.path, destination.path, flags) != 0 {
+        let folder = destination.deletingLastPathComponent()
+        if sameVolume(temporary, folder) {
+            // RENAME_EXCL closes the race between checking a new name and saving.
+            let flags = allowReplacement ? 0 : UInt32(RENAME_EXCL)
+            if renamex_np(temporary.path, destination.path, flags) != 0 {
+                let code = errno
+                if code == EEXIST { throw FileError.alreadyExists }
+                throw NSError(domain: NSPOSIXErrorDomain, code: Int(code),
+                              userInfo: [NSFilePathErrorKey: destination.path])
+            }
+            return
+        }
+
+        // Another volume, such as an external disk chosen in the save panel.
+        // Renaming across volumes fails. An existing destination is never
+        // written in place. It is replaced only by an atomic swap of a staged,
+        // verified copy, or the replacement is refused.
+        if existing == nil {
+            try createExclusive(temporary, at: destination)
+        } else {
+            try replaceAcrossVolumes(temporary, at: destination)
+        }
+        try? FileManager.default.removeItem(at: temporary)
+    }
+
+    /// Test hook: when set, a cross-volume copy throws after this many bytes.
+    nonisolated(unsafe) static var testFailCopyAfterBytes: Int?
+    /// Test hook: simulate the sandbox refusing the atomic replacement.
+    nonisolated(unsafe) static var testSimulateUnavailableAtomicReplace = false
+
+    private static func posixError(_ code: Int32, at url: URL) -> NSError {
+        NSError(domain: NSPOSIXErrorDomain, code: Int(code), userInfo: [NSFilePathErrorKey: url.path])
+    }
+
+    /// Creates a new destination exclusively and copies into it. A failure
+    /// removes only the file this call created.
+    private static func createExclusive(_ source: URL, at destination: URL) throws {
+        let fd = open(destination.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o644))
+        guard fd >= 0 else {
             let code = errno
             if code == EEXIST { throw FileError.alreadyExists }
-            throw NSError(domain: NSPOSIXErrorDomain, code: Int(code),
-                          userInfo: [NSFilePathErrorKey: destination.path])
+            throw posixError(code, at: destination)
         }
+        do {
+            try copyContents(of: source, to: fd)
+            try verifyCopy(of: source, at: destination)
+        } catch {
+            _ = unlink(destination.path)
+            throw error
+        }
+    }
+
+    /// Replaces an existing file on another volume without writing into it.
+    /// The new data is staged in a replacement directory on the destination's
+    /// volume and verified, then swapped in with replaceItemAt. If the sandbox
+    /// does not allow that staging or swap, the replacement is refused and the
+    /// existing file is left untouched.
+    private static func replaceAcrossVolumes(_ source: URL, at destination: URL) throws {
+        let fm = FileManager.default
+        if testSimulateUnavailableAtomicReplace { throw FileError.crossVolumeReplacementUnavailable }
+        guard let directory = try? fm.url(for: .itemReplacementDirectory, in: .userDomainMask,
+                                          appropriateFor: destination, create: true) else {
+            throw FileError.crossVolumeReplacementUnavailable
+        }
+        defer { try? fm.removeItem(at: directory) }
+        let staged = directory.appendingPathComponent(destination.lastPathComponent)
+        let fd = open(staged.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode_t(0o644))
+        guard fd >= 0 else { throw FileError.crossVolumeReplacementUnavailable }
+        do {
+            try copyContents(of: source, to: fd)
+            try verifyCopy(of: source, at: staged)
+        } catch {
+            // The destination has not been touched. Report the copy failure.
+            throw error
+        }
+
+        let backup = try durableBackup(of: destination)
+        do {
+            _ = try fm.replaceItemAt(destination, withItemAt: staged)
+        } catch {
+            let intact: Bool
+            do {
+                intact = try contentsEqual(destination, backup)
+            } catch {
+                throw FileError.replacementFailed(backup: backup)
+            }
+            if intact {
+                try? fm.removeItem(at: backup)
+                throw FileError.crossVolumeReplacementUnavailable
+            }
+            throw FileError.replacementFailed(backup: backup)
+        }
+        do {
+            try verifyCopy(of: source, at: destination)
+        } catch {
+            // The swap already replaced the file. Do not write the original
+            // back in place. Keep the durable backup and name it in the error.
+            throw FileError.replacementFailed(backup: backup)
+        }
+        try? fm.removeItem(at: backup)
+    }
+
+    /// Copies the existing destination into Application Support in the app
+    /// container and checks the copy matches. The destination is only read.
+    private static func durableBackup(of destination: URL) throws -> URL {
+        let fm = FileManager.default
+        let support = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                 appropriateFor: nil, create: true)
+        let directory = support.appendingPathComponent("Glidecut/ExportBackups", isDirectory: true)
+        try fm.createDirectory(at: directory, withIntermediateDirectories: true,
+                               attributes: [.posixPermissions: 0o700])
+        let backup = directory.appendingPathComponent("\(UUID().uuidString)-\(destination.lastPathComponent)")
+        do {
+            try fm.copyItem(at: destination, to: backup)
+            guard try contentsEqual(backup, destination) else {
+                try? fm.removeItem(at: backup)
+                throw FileError.replacementFailed(backup: nil)
+            }
+        } catch let error as FileError {
+            throw error
+        } catch {
+            try? fm.removeItem(at: backup)
+            throw FileError.replacementFailed(backup: nil)
+        }
+        return backup
+    }
+
+    /// Compares two files in chunks. A read failure throws instead of comparing
+    /// as equal.
+    private static func contentsEqual(_ left: URL, _ right: URL) throws -> Bool {
+        let a = try FileHandle(forReadingFrom: left)
+        defer { try? a.close() }
+        let b = try FileHandle(forReadingFrom: right)
+        defer { try? b.close() }
+        while true {
+            let leftChunk = try a.read(upToCount: 1 << 20) ?? Data()
+            let rightChunk = try b.read(upToCount: 1 << 20) ?? Data()
+            if leftChunk != rightChunk { return false }
+            if leftChunk.isEmpty { return true }
+        }
+    }
+
+    /// Checks the written file is a regular file of the same size and the same
+    /// bytes as the source.
+    private static func verifyCopy(of source: URL, at written: URL) throws {
+        guard let a = try attributes(written), a.isRegularFile == true,
+              let expected = try attributes(source), a.fileSize == expected.fileSize,
+              try contentsEqual(written, source) else {
+            throw FileError.incompleteExport
+        }
+    }
+
+    /// Copies into an open descriptor and closes it.
+    private static func copyContents(of source: URL, to fd: Int32) throws {
+        let output = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        defer { try? output.close() }
+        let input = try FileHandle(forReadingFrom: source)
+        defer { try? input.close() }
+        var written = 0
+        while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+            if let limit = testFailCopyAfterBytes, written + chunk.count > limit {
+                let allowed = max(0, limit - written)
+                if allowed > 0 { try output.write(contentsOf: chunk.prefix(allowed)) }
+                throw POSIXError(.EIO)
+            }
+            try output.write(contentsOf: chunk)
+            written += chunk.count
+        }
+        try output.synchronize()
     }
 
     private static func attributes(_ url: URL) throws -> URLResourceValues? {

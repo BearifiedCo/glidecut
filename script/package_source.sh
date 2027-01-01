@@ -16,7 +16,7 @@ fail() {
 files=(
     .github/ISSUE_TEMPLATE/{01-bug.yml,02-feature.yml,03-contact.yml,config.yml}
     LICENSE README.md CONTRIBUTING.md SECURITY.md docs/Release.md Package.swift
-    script/{Info.plist,build_and_run.sh,package_source.sh,open_sync_target.sh}
+    script/{Info.plist,build_and_run.sh,build_sandbox_app.sh,Glidecut.entitlements,PrivacyInfo.xcprivacy,package_source.sh,open_sync_target.sh}
     script/{make_camera_sample,make_icon,make_sample,sync_target}.swift
     script/check_sync.py
     Tests/ScreenAnalysis/{ClickFixture.swift,make_click_fixture.sh,check_clicks.swift,check_clicks.sh}

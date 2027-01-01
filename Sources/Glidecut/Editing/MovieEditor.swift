@@ -217,7 +217,10 @@ final class MovieEditor {
     func export(to destination: URL, allowReplacement: Bool) {
         guard !exporting, !updating, let plan else { return }
         let id = UUID()
-        let staging = destination.deletingLastPathComponent().appendingPathComponent(".\(id).mp4")
+        // Stage inside the app container. A save-panel grant covers the chosen
+        // file, not its folder, so a sibling of a destination outside Movies
+        // can be denied under the sandbox.
+        let staging = RecordingFiles.exportStagingURL(id: id)
         progress = 0
         exported = nil
         exportID = id
