@@ -61,8 +61,23 @@ jobs:
             -derivedDataPath /tmp/GlidecutDerived archive CODE_SIGNING_ALLOWED=NO
       - name: Scan MAS binary
         run: |
-          binary=$(find /tmp/GlidecutDerived -name Glidecut -type f | head -n 1)
-          app=$(cd "$(dirname "$binary")/../.." && pwd)
+          known="/tmp/GlidecutDerived/Build/Intermediates.noindex/ArchiveIntermediates/Glidecut/InstallationBuildProductsLocation/Applications/Glidecut.app"
+          if [[ -d "$known" ]]; then
+            app="$known"
+          else
+            app=$(find /tmp/GlidecutDerived -type d -name Glidecut.app -not -path '*dSYM*' | head -n 1)
+          fi
+          if [[ -z "${app:-}" || ! -d "$app" || "$(basename "$app")" != "Glidecut.app" ]]; then
+            echo "Could not find the archived Glidecut.app bundle." >&2
+            exit 1
+          fi
+          binary="$app/Contents/MacOS/Glidecut"
+          if [[ ! -f "$binary" ]]; then
+            echo "Could not find the archived Glidecut binary at $binary." >&2
+            exit 1
+          fi
+          echo "MAS app: $app"
+          echo "MAS binary: $binary"
           bash script/check_mas_binary.sh "$binary"
           bash script/check_mas_entitlements.sh script/Glidecut.entitlements
           bash script/check_signed_mas_entitlements.sh "$app"
