@@ -59,3 +59,7 @@ credentials.json
 
 # Logs.
 *.log
+
+# Xcode user state.
+xcuserdata/
+build/
