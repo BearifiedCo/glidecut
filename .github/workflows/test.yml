@@ -61,18 +61,18 @@ jobs:
             -derivedDataPath /tmp/GlidecutDerived archive CODE_SIGNING_ALLOWED=NO
       - name: Scan MAS binary
         run: |
-          echo "Derived data listing:"
-          ls -la /tmp/GlidecutDerived || true
-          find /tmp/GlidecutDerived -name 'Glidecut.app*' -print || true
-          known="/tmp/GlidecutDerived/Build/Intermediates.noindex/ArchiveIntermediates/Glidecut/InstallationBuildProductsLocation/Applications/Glidecut.app"
-          app=""
-          if [[ -e "$known" ]]; then
-            app="$known"
-          else
-            app=$(find /tmp/GlidecutDerived -name 'Glidecut.app' -not -path '*dSYM*' -print | head -n 1)
+          candidate="/tmp/GlidecutDerived/Build/Intermediates.noindex/ArchiveIntermediates/Glidecut/BuildProductsPath/Release/Glidecut.app"
+          if [[ ! -e "$candidate" ]]; then
+            candidate="/tmp/GlidecutDerived/Build/Intermediates.noindex/ArchiveIntermediates/Glidecut/InstallationBuildProductsLocation/Applications/Glidecut.app"
           fi
-          if [[ -z "${app:-}" || ! -e "$app/Contents/MacOS/Glidecut" ]]; then
+          if [[ ! -e "$candidate" ]]; then
             echo "Could not find the archived Glidecut.app bundle." >&2
+            ls -la /tmp/GlidecutDerived/Build/Intermediates.noindex/ArchiveIntermediates/Glidecut/BuildProductsPath/Release || true
+            exit 1
+          fi
+          app=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$candidate")
+          if [[ "$(basename "$app")" != "Glidecut.app" || ! -f "$app/Contents/MacOS/Glidecut" ]]; then
+            echo "Resolved path is not a Glidecut.app bundle: $app" >&2
             exit 1
           fi
           binary="$app/Contents/MacOS/Glidecut"
