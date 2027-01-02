@@ -31,6 +31,28 @@ struct Workspace: View {
         .alert("Glidecut", isPresented: Binding(
             get: { studio.message != nil }, set: { if !$0 { studio.message = nil } }
         )) { Button("OK") { studio.message = nil } } message: { Text(studio.message ?? "") }
+        .sheet(isPresented: Binding(
+            get: { studio.entitlements.paywallFeature != nil && studio.phase != .recording },
+            set: { if !$0 { studio.entitlements.paywallFeature = nil } }
+        )) {
+            if let feature = studio.entitlements.paywallFeature {
+                PaywallView(entitlements: studio.entitlements, feature: feature)
+            }
+        }
+        .sheet(isPresented: Binding(
+            get: { studio.entitlements.showAccount },
+            set: { studio.entitlements.showAccount = $0 }
+        )) {
+            AccountSheet(entitlements: studio.entitlements)
+        }
+        .sheet(isPresented: Binding(
+            get: { studio.entitlements.showChinaConsent },
+            set: { studio.entitlements.showChinaConsent = $0 }
+        )) {
+            ChinaConsentView(entitlements: studio.entitlements)
+                .padding(24)
+                .frame(width: 460)
+        }
         .onChange(of: studio.monitoringInputs) { studio.refreshStatus() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active && studio.phase == .ready && studio.editor == nil {

@@ -16,7 +16,7 @@ fail() {
 files=(
     .github/ISSUE_TEMPLATE/{01-bug.yml,02-feature.yml,03-contact.yml,config.yml}
     LICENSE README.md CONTRIBUTING.md SECURITY.md docs/Release.md Package.swift
-    script/{Info.plist,build_and_run.sh,build_sandbox_app.sh,Glidecut.entitlements,PrivacyInfo.xcprivacy,package_source.sh,open_sync_target.sh}
+    script/{Info.plist,build_and_run.sh,build_sandbox_app.sh,Glidecut.entitlements,PrivacyInfo.xcprivacy,package_source.sh,open_sync_target.sh,check_mas_binary.sh,check_mas_entitlements.sh}
     script/{make_camera_sample,make_icon,make_sample,sync_target}.swift
     script/check_sync.py
     Tests/ScreenAnalysis/{ClickFixture.swift,make_click_fixture.sh,check_clicks.swift,check_clicks.sh}
@@ -24,11 +24,14 @@ files=(
     Sources/Glidecut/{GlidecutApp,Models,RecordingFiles,Studio}.swift
     Sources/Glidecut/Capture/{AudioLevels,AudioMonitor,CameraRecorder,CaptureSettings,CaptureSources}.swift
     Sources/Glidecut/Capture/{CursorTracker,InputDevices,LiveInputs,ScreenRecorder,SourceBrowser,SystemSourcePicker}.swift
-    Sources/Glidecut/Editing/{CameraCompositor,MovieEditor,MoviePipeline,Playback,Zoom}.swift
-    Sources/Glidecut/UI/{AccessGuide,EditorView,InputViews,RecorderView,RecordingOptions,RecordingPanel}.swift
-    Sources/Glidecut/UI/{Style,TrimTimeline,Workspace}.swift
+    Sources/Glidecut/Editing/{CameraCompositor,MovieEditor,MoviePipeline,Playback,ProjectFile,Zoom}.swift
+    Sources/Glidecut/Monetization/{AccountClient,BuildChannel,ChinaPrivacy,DirectUpdates,EntitlementController}.swift
+    Sources/Glidecut/Monetization/{EntitlementToken,ExportPolicy,FeatureGate,KeychainStore,LegacyGrant}.swift
+    Sources/Glidecut/Monetization/{NetworkAllowlist,StoreKitPurchases}.swift
+    Sources/Glidecut/UI/{AccessGuide,AccountViews,EditorView,InputViews,PaywallView,RecorderView}.swift
+    Sources/Glidecut/UI/{RecordingOptions,RecordingPanel,Style,TrimTimeline,Workspace}.swift
     Tests/GlidecutTests/{AudioLevels,AudioMonitor,CameraOverlay,CameraRecorder,CaptureSettings}Tests.swift
-    Tests/GlidecutTests/{CaptureSources,CursorTracker,Editor,InputDevices,MoviePipeline}Tests.swift
+    Tests/GlidecutTests/{CaptureSources,CursorTracker,Editor,EntitlementToken,InputDevices,MoviePipeline}Tests.swift
     Tests/GlidecutTests/{Permission,Playback,RecordingFiles,RecordingLimit,Timeline,Zoom}Tests.swift
     Tests/GlidecutTests/SyntheticMovie.swift
 )

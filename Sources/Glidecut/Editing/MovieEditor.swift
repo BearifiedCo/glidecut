@@ -84,6 +84,7 @@ final class MovieEditor {
     private(set) var hasFocus = false
     private(set) var clicks = ClickTrack(samples: [], duration: 0)
     var onError: ((Error) -> Void)?
+    var onProFeature: ((ProFeature) -> Void)?
     var trim: TrimRange {
         didSet {
             guard trim != oldValue else { return }
@@ -92,6 +93,7 @@ final class MovieEditor {
         }
     }
     private(set) var zoom = 1.8
+    var accessTier: AccessTier = BuildChannel.current.isOfficial ? .free : .source
     var enabled: Bool { plan?.isEnabled == true }
     private(set) var camera: CameraOverlay?
     private(set) var showCamera: Bool
@@ -115,6 +117,15 @@ final class MovieEditor {
         self.showCamera = camera != nil
         self.trim = TrimRange(start: 0, end: info.duration)
         playback.onError = { [weak self] error in self?.onError?(error) }
+        applyAccessFallbacks()
+    }
+
+    /// Keep originals untouched. Unearned Pro effects are omitted from preview and export.
+    func applyAccessFallbacks() {
+        guard BuildChannel.current.isOfficial else { return }
+        if !accessTier.allows(.camera) { showCamera = false }
+        if !accessTier.allows(.adjustableZoom) { zoom = FeatureGate.freeZoom }
+        if !accessTier.allows(.manualAudioSync) { audioOffsetMS = 0 }
     }
 
     func prepare() async throws {
@@ -137,8 +148,9 @@ final class MovieEditor {
 
     func setZoom(enabled: Bool, amount: Double) {
         guard !exporting, hasFocus else { return }
-        guard updating || enabled != self.enabled || amount != zoom else { return }
-        refresh(enabled: enabled, amount: amount, camera: camera, visible: showCamera)
+        let clamped = FeatureGate.clampedZoom(amount, enabled: enabled, tier: accessTier)
+        guard updating || enabled != self.enabled || clamped != zoom else { return }
+        refresh(enabled: enabled, amount: clamped, camera: camera, visible: showCamera)
     }
 
     func zoomFrame(at seconds: Double) -> ZoomFrame {
@@ -147,6 +159,7 @@ final class MovieEditor {
 
     func setCamera(visible: Bool, corner: CameraCorner? = nil, diameter: Double? = nil,
                    shape: CameraShape? = nil, position: CameraPosition? = nil) {
+        guard accessTier.allows(.camera) || !BuildChannel.current.isOfficial else { return }
         guard !exporting, var camera else { return }
         if let corner {
             camera.corner = corner
@@ -160,6 +173,7 @@ final class MovieEditor {
     }
 
     func setAudioOffset(_ milliseconds: Int) {
+        guard accessTier.allows(.manualAudioSync) || !BuildChannel.current.isOfficial else { return }
         guard info.hasAudio, !exporting, !updating else { return }
         let offset = min(500, max(-500, milliseconds))
         guard offset != audioOffsetMS else { return }
@@ -235,7 +249,8 @@ final class MovieEditor {
             }
             do {
                 try await MoviePipeline.export(url: url, to: staging, trim: trim, plan: plan, camera: overlay,
-                                               audioOffsetMS: audioOffsetMS) { [weak self] value in
+                                               audioOffsetMS: audioOffsetMS,
+                                               presetName: ExportPolicy.presetName(for: info.size, tier: accessTier)) { [weak self] value in
                     Task { @MainActor in
                         guard let self, self.exportID == id else { return }
                         self.progress = max(self.progress, min(1, value))

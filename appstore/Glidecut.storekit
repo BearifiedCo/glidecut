@@ -1,0 +1,39 @@
+{
+  "identifier" : "A1B2C3D4",
+  "nonRenewingSubscriptions" : [
+
+  ],
+  "products" : [
+    {
+      "displayPrice" : "39.00",
+      "familyShareable" : true,
+      "internalID" : "PRO1",
+      "localizations" : [
+        {
+          "description" : "Unlock GlideCut Pro on this Mac.",
+          "displayName" : "GlideCut Pro",
+          "locale" : "en_US"
+        }
+      ],
+      "productID" : "studio.glidecut.mac.pro",
+      "referenceName" : "GlideCut Pro",
+      "type" : "NonConsumable"
+    }
+  ],
+  "settings" : {
+    "_applicationInternalID" : "0",
+    "_developerTeamID" : "3Q3AMVX3Q4",
+    "_failTransactionsEnabled" : false,
+    "_locale" : "en_US",
+    "_storefront" : "USA",
+    "_storeKitErrors" : [
+    ]
+  },
+  "subscriptionGroups" : [
+
+  ],
+  "version" : {
+    "major" : 3,
+    "minor" : 0
+  }
+}
