@@ -10,6 +10,20 @@ enum PurchaseState: Equatable {
     case failed(String)
 }
 
+enum StoreKitEntitlementScan {
+    struct Snapshot: Equatable {
+        var productID: String
+        var revoked: Bool
+        var familyShared: Bool
+    }
+
+    /// Recompute from the full entitlement set. A revoked family-shared
+    /// transaction must not hide another still-valid purchase.
+    static func hasActivePro(productID: String, transactions: [Snapshot]) -> Bool {
+        transactions.contains { $0.productID == productID && !$0.revoked }
+    }
+}
+
 /// StoreKit 2 wrapper used by the MAS build. Direct and source builds compile
 /// the type but never start a purchase session.
 @MainActor
@@ -24,7 +38,7 @@ final class StoreKitPurchases {
         updates?.cancel()
         updates = Task { [weak self] in
             for await update in Transaction.updates {
-                await self?.finishAndRecompute(update)
+                await self?.handleTransactionUpdate(update)
             }
         }
         Task { await refresh() }
@@ -38,13 +52,16 @@ final class StoreKitPurchases {
 
     func refresh() async {
         #if GLIDECUT_MAS
-        hasActivePurchase = false
+        var snapshots: [StoreKitEntitlementScan.Snapshot] = []
         for await entitlement in Transaction.currentEntitlements {
             guard case .verified(let transaction) = entitlement else { continue }
-            if transaction.productID == MonetizationConfig.productID, transaction.revocationDate == nil {
-                hasActivePurchase = true
-            }
+            snapshots.append(.init(
+                productID: transaction.productID,
+                revoked: transaction.revocationDate != nil,
+                familyShared: transaction.ownershipType == .familyShared
+            ))
         }
+        hasActivePurchase = StoreKitEntitlementScan.hasActivePro(productID: MonetizationConfig.productID, transactions: snapshots)
         do {
             let products = try await Product.products(for: [MonetizationConfig.productID])
             product = products.first
@@ -119,15 +136,18 @@ final class StoreKitPurchases {
         return nil
     }
 
-    /// Finish the update, then recompute Pro from the full currentEntitlements
-    /// set. A single revoked family-shared transaction must not clear another
-    /// still-valid entitlement.
-    private func finishAndRecompute(_ result: VerificationResult<Transaction>) async {
+    /// Every Transaction.updates event finishes a verified transaction, then
+    /// re-derives Pro from the full currentEntitlements set.
+    private func handleTransactionUpdate(_ result: VerificationResult<Transaction>) async {
         #if GLIDECUT_MAS
         if case .verified(let transaction) = result {
             await transaction.finish()
         }
         await refresh()
         #endif
+    }
+
+    private func finishAndRecompute(_ result: VerificationResult<Transaction>) async {
+        await handleTransactionUpdate(result)
     }
 }

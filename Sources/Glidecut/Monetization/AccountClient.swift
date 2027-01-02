@@ -10,6 +10,13 @@ struct AccountSession: Equatable {
 final class AccountClient {
     private(set) var session: AccountSession?
     private(set) var lastError: String?
+    private var refreshTask: Task<RefreshOutcome, Never>?
+
+    private enum RefreshOutcome {
+        case refreshed
+        case unauthorized
+        case network
+    }
 
     func restoreCachedSession() {
         guard let raw = KeychainStore.get(.accountID), let id = UUID(uuidString: raw) else {
@@ -28,10 +35,14 @@ final class AccountClient {
             lastError = "Sign in with Apple did not return an identity token."
             return
         }
-        await post(path: "/v1/auth/apple", body: [
+        var body = [
             "identityToken": token,
             "appleUser": credential.user
-        ])
+        ]
+        if let code = credential.authorizationCode.flatMap({ String(data: $0, encoding: .utf8) }) {
+            body["authorizationCode"] = code
+        }
+        await post(path: "/v1/auth/apple", body: body)
     }
 
     func requestMagicLink(email: String) async -> Bool {
@@ -53,10 +64,28 @@ final class AccountClient {
     }
 
     func refreshEntitlement() async -> String? {
-        guard ChinaPrivacy.allowsAccountNetwork else { return KeychainStore.get(.entitlementToken) }
-        guard let refresh = KeychainStore.get(.refreshToken) else { return KeychainStore.get(.entitlementToken) }
+        switch await refreshSession() {
+        case .refreshed, .network:
+            return KeychainStore.get(.entitlementToken)
+        case .unauthorized:
+            return nil
+        }
+    }
+
+    private func refreshSession() async -> RefreshOutcome {
+        if let refreshTask { return await refreshTask.value }
+        let task = Task { await self.performRefresh() }
+        refreshTask = task
+        let outcome = await task.value
+        refreshTask = nil
+        return outcome
+    }
+
+    private func performRefresh() async -> RefreshOutcome {
+        guard ChinaPrivacy.allowsAccountNetwork else { return .network }
+        guard let refresh = KeychainStore.get(.refreshToken) else { return .unauthorized }
         do {
-            let json = try await send(path: "/v1/entitlements/refresh", body: ["refreshToken": refresh])
+            let json = try await send(path: "/v1/entitlements/refresh", body: ["refreshToken": refresh], allowRefresh: false)
             if let nextRefresh = json["refreshToken"] as? String {
                 KeychainStore.set(nextRefresh, for: .refreshToken)
             }
@@ -65,12 +94,14 @@ final class AccountClient {
             }
             if let entitlement = json["entitlement"] as? String {
                 KeychainStore.set(entitlement, for: .entitlementToken)
-                return entitlement
             }
+            return .refreshed
+        } catch AccountClientError.unauthorized {
+            signOut(clearLegacy: false)
+            return .unauthorized
         } catch {
-            return KeychainStore.get(.entitlementToken)
+            return .network
         }
-        return KeychainStore.get(.entitlementToken)
     }
 
     func attachStoreKitTransaction(_ jws: String) async {
@@ -99,7 +130,8 @@ final class AccountClient {
     }
 
     func signOutRemote() async {
-        _ = try? await send(path: "/v1/auth/sign-out", body: [:])
+        guard let refresh = KeychainStore.get(.refreshToken) else { return }
+        _ = try? await send(path: "/v1/auth/sign-out", body: ["refreshToken": refresh])
     }
 
     func signOut(clearLegacy: Bool) {
@@ -136,7 +168,7 @@ final class AccountClient {
         }
     }
 
-    private func send(path: String, body: [String: String]) async throws -> [String: Any] {
+    private func send(path: String, body: [String: String], allowRefresh: Bool = true) async throws -> [String: Any] {
         var components = URLComponents()
         components.scheme = "https"
         components.host = MonetizationConfig.accountAPIHost
@@ -150,9 +182,30 @@ final class AccountClient {
         if let access = KeychainStore.get(.accessToken) {
             request.setValue("Bearer \(access)", forHTTPHeaderField: "Authorization")
         }
+        return try await send(request, retried: false, allowRefresh: allowRefresh)
+    }
+
+    private func send(_ request: URLRequest, retried: Bool, allowRefresh: Bool) async throws -> [String: Any] {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else { throw AccountClientError.unavailable }
-        if http.statusCode == 401 { throw AccountClientError.unauthorized }
+        if http.statusCode == 401 {
+            if allowRefresh, !retried, request.url?.path != "/v1/entitlements/refresh" {
+                switch await refreshSession() {
+                case .network:
+                    throw AccountClientError.unavailable
+                case .unauthorized:
+                    throw AccountClientError.unauthorized
+                case .refreshed:
+                    var retry = request
+                    if let access = KeychainStore.get(.accessToken) {
+                        retry.setValue("Bearer \(access)", forHTTPHeaderField: "Authorization")
+                    }
+                    return try await send(retry, retried: true, allowRefresh: false)
+                }
+            }
+            signOut(clearLegacy: false)
+            throw AccountClientError.unauthorized
+        }
         guard (200..<300).contains(http.statusCode) else { throw AccountClientError.unavailable }
         return (try JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
     }

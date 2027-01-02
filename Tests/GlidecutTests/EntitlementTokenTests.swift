@@ -74,12 +74,28 @@ final class EntitlementTokenTests: XCTestCase {
         XCTAssertNotEqual(verified.subject, "22222222-2222-2222-2222-222222222222")
     }
 
-    func testChinaDetectionPrefersStorefrontThenLocale() {
+    func testChinaDetectionUsesStorefrontOrLocale() {
+        ChinaPrivacy.localeRegionOverride = "US"
         ChinaPrivacy.storefrontCountryCode = "CHN"
         XCTAssertTrue(ChinaPrivacy.isChinaRegion)
         ChinaPrivacy.storefrontCountryCode = "USA"
+        ChinaPrivacy.localeRegionOverride = "CN"
+        XCTAssertTrue(ChinaPrivacy.isChinaRegion)
+        ChinaPrivacy.localeRegionOverride = "US"
         XCTAssertFalse(ChinaPrivacy.isChinaRegion)
         ChinaPrivacy.storefrontCountryCode = nil
+        ChinaPrivacy.localeRegionOverride = nil
+    }
+
+    func testFamilySharedRevocationDoesNotClearAnotherActivePurchase() {
+        let product = "studio.glidecut.mac.pro"
+        XCTAssertTrue(StoreKitEntitlementScan.hasActivePro(productID: product, transactions: [
+            .init(productID: product, revoked: true, familyShared: true),
+            .init(productID: product, revoked: false, familyShared: false)
+        ]))
+        XCTAssertFalse(StoreKitEntitlementScan.hasActivePro(productID: product, transactions: [
+            .init(productID: product, revoked: true, familyShared: true)
+        ]))
     }
 
     func testNetworkAllowlistRejectsUnknownHosts() {

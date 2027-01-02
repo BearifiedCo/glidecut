@@ -12,6 +12,7 @@
     "start": "node src/server.js"
   },
   "dependencies": {
-    "@apple/app-store-server-library": "^1.6.0"
+    "@apple/app-store-server-library": "^1.6.0",
+    "pg": "^8.13.1"
   }
 }
