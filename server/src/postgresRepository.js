@@ -13,15 +13,17 @@ export async function assertDmlOnlyRole(databaseUrl) {
     const result = await client.query(`
       SELECT r.rolsuper, r.rolcreatedb, r.rolcreaterole,
              has_schema_privilege(current_user, 'public', 'CREATE') AS can_create,
+             has_database_privilege(current_user, current_database(), 'CREATE') AS can_create_db,
              EXISTS (
                SELECT 1 FROM pg_tables
-               WHERE schemaname = 'public' AND tableowner = current_user
+               WHERE schemaname = 'public'
+                 AND (tableowner = current_user OR pg_has_role(current_user, tableowner, 'MEMBER'))
              ) AS owns_tables
       FROM pg_roles r
       WHERE r.rolname = current_user
     `);
     const row = result.rows[0];
-    if (!row || row.rolsuper || row.rolcreatedb || row.rolcreaterole || row.can_create || row.owns_tables) {
+    if (!row || row.rolsuper || row.rolcreatedb || row.rolcreaterole || row.can_create || row.can_create_db || row.owns_tables) {
       throw new Error("DATABASE_URL must use the DML-only glidecut_entitlements role");
     }
   } finally {
@@ -29,7 +31,7 @@ export async function assertDmlOnlyRole(databaseUrl) {
   }
 }
 
-export async function createPostgresRepository(databaseUrl, dataKey) {
+export async function createPostgresRepository(databaseUrl, dataKey, emailKey = dataKey) {
   const { default: pg } = await import("pg");
   const pool = new pg.Pool({ connectionString: databaseUrl });
 
@@ -67,7 +69,7 @@ export async function createPostgresRepository(databaseUrl, dataKey) {
         return accountView(result.rows[0]);
       },
       async findAccountByEmail(email) {
-        const result = await q("SELECT * FROM accounts WHERE email_hmac = $1", [emailHmac(email, dataKey)]);
+        const result = await q("SELECT * FROM accounts WHERE email_hmac = $1", [emailHmac(email, emailKey)]);
         return accountView(result.rows[0]);
       },
       async findAccountByAppleSub(sub) {
@@ -79,7 +81,7 @@ export async function createPostgresRepository(databaseUrl, dataKey) {
         await q(
           `INSERT INTO accounts (id, email_hmac, email_ciphertext, apple_sub)
            VALUES ($1, $2, $3, $4)`,
-          [id, email ? emailHmac(email, dataKey) : null, email ? encryptSecret(email, dataKey) : null, appleSub]
+          [id, email ? emailHmac(email, emailKey) : null, email ? encryptSecret(email, dataKey) : null, appleSub]
         );
         return repo.findAccountById(id);
       },
@@ -121,6 +123,7 @@ export async function createPostgresRepository(databaseUrl, dataKey) {
       },
       async rotateRefresh(refreshToken) {
         const hash = hashToken(refreshToken);
+        await q("DELETE FROM refresh_inflight WHERE started_at <= now() - interval '30 seconds'");
         const claimed = await q(
           `INSERT INTO refresh_inflight (refresh_hash) VALUES ($1)
            ON CONFLICT (refresh_hash) DO NOTHING
@@ -147,7 +150,6 @@ export async function createPostgresRepository(databaseUrl, dataKey) {
         if (!row) {
           const used = await q("SELECT family_id, used_at FROM used_refresh_tokens WHERE refresh_hash = $1", [hash]);
           if (!used.rows[0]) return null;
-          if (Date.now() - new Date(used.rows[0].used_at).getTime() < 1500) return { retry: true };
           await q("DELETE FROM sessions WHERE family_id = $1", [used.rows[0].family_id]);
           return { reused: true };
         }
@@ -254,8 +256,10 @@ export async function createPostgresRepository(databaseUrl, dataKey) {
         const result = await q(
           `INSERT INTO legacy_grants (app_transaction_id, account_id, source)
            VALUES ($1, $2, $3)
-           ON CONFLICT (app_transaction_id) DO UPDATE SET source = EXCLUDED.source
-           WHERE legacy_grants.account_id = EXCLUDED.account_id
+           ON CONFLICT (app_transaction_id) DO UPDATE SET
+             account_id = EXCLUDED.account_id,
+             source = EXCLUDED.source
+           WHERE legacy_grants.account_id IS NULL OR legacy_grants.account_id = EXCLUDED.account_id
            RETURNING app_transaction_id`,
           [transactionId, accountId, source]
         );
@@ -272,11 +276,29 @@ export async function createPostgresRepository(databaseUrl, dataKey) {
           [eventId, source]
         );
       },
+      async claimEvent(eventId, source) {
+        const result = await q(
+          `INSERT INTO webhook_events (event_id, source) VALUES ($1, $2)
+           ON CONFLICT (event_id) DO NOTHING
+           RETURNING event_id`,
+          [eventId, source]
+        );
+        return result.rowCount > 0;
+      },
       async enqueueRevokeRetry(tokenCiphertext) {
         await q("INSERT INTO siwa_revoke_retries (id, token_ciphertext) VALUES ($1, $2)", [randomUUID(), tokenCiphertext]);
       },
       async dueRevokeRetries() {
-        const result = await q("SELECT id, token_ciphertext FROM siwa_revoke_retries WHERE next_attempt_at <= now()");
+        const result = await q(
+          `UPDATE siwa_revoke_retries
+           SET next_attempt_at = now() + interval '5 minutes'
+           WHERE id IN (
+             SELECT id FROM siwa_revoke_retries
+             WHERE next_attempt_at <= now()
+             FOR UPDATE SKIP LOCKED
+           )
+           RETURNING id, token_ciphertext`
+        );
         return result.rows.map((row) => ({ id: row.id, tokenCiphertext: row.token_ciphertext }));
       },
       async finishRevokeRetry(id, ok) {

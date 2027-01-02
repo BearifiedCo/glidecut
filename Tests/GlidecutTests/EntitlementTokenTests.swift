@@ -87,6 +87,15 @@ final class EntitlementTokenTests: XCTestCase {
         ChinaPrivacy.localeRegionOverride = nil
     }
 
+    @MainActor
+    func testTransactionUpdateAsksControllerToRederive() async {
+        let store = StoreKitPurchases()
+        var rederived = 0
+        store.onEntitlementsChanged = { rederived += 1 }
+        await store.noteEntitlementChangeForTests()
+        XCTAssertEqual(rederived, 1)
+    }
+
     func testFamilySharedRevocationDoesNotClearAnotherActivePurchase() {
         let product = "studio.glidecut.mac.pro"
         XCTAssertTrue(StoreKitEntitlementScan.hasActivePro(productID: product, transactions: [

@@ -32,6 +32,7 @@ final class StoreKitPurchases {
     private(set) var hasActivePurchase = false
     private(set) var state: PurchaseState = .idle
     private var updates: Task<Void, Never>?
+    var onEntitlementsChanged: (() async -> Void)?
 
     func start() {
         #if GLIDECUT_MAS
@@ -137,14 +138,25 @@ final class StoreKitPurchases {
     }
 
     /// Every Transaction.updates event finishes a verified transaction, then
-    /// re-derives Pro from the full currentEntitlements set.
-    private func handleTransactionUpdate(_ result: VerificationResult<Transaction>) async {
+    /// re-derives Pro from the full currentEntitlements set and notifies the
+    /// entitlement controller so the app tier updates immediately.
+    func handleTransactionUpdate(_ result: VerificationResult<Transaction>) async {
         #if GLIDECUT_MAS
         if case .verified(let transaction) = result {
             await transaction.finish()
         }
         await refresh()
         #endif
+        await notifyEntitlementsChanged()
+    }
+
+    func noteEntitlementChangeForTests() async {
+        await refresh()
+        await notifyEntitlementsChanged()
+    }
+
+    private func notifyEntitlementsChanged() async {
+        await onEntitlementsChanged?()
     }
 
     private func finishAndRecompute(_ result: VerificationResult<Transaction>) async {

@@ -11,6 +11,7 @@ const REQUIRED = [
   "DATABASE_URL",
   "EMAIL_API_KEY",
   "GLIDECUT_DATA_KEY",
+  "GLIDECUT_EMAIL_HMAC_KEY",
   "CRON_SECRET"
 ];
 
@@ -38,6 +39,7 @@ export function loadProductionConfig(env = process.env) {
     databaseUrl: env.DATABASE_URL,
     emailApiKey: env.EMAIL_API_KEY,
     dataKey: env.GLIDECUT_DATA_KEY,
+    emailKey: env.GLIDECUT_EMAIL_HMAC_KEY,
     cronSecret: env.CRON_SECRET,
     verifyAppleTransaction: (jws) => verifyAppleTransaction(verifiers, jws),
     verifyAppleNotification: (jws) => verifyAppleNotification(verifiers, jws),

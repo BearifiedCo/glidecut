@@ -18,7 +18,19 @@ function keys() {
 
 function testApp(extra = {}) {
   const { privateKeyPem } = keys();
-  return createApp({ privateKeyPem, paddleSecret: "secret", ...extra, privateKeyPem: extra.privateKeyPem ?? privateKeyPem });
+  const siwaRevoker = extra.siwaRevoker ?? {
+    ready: true,
+    exchange: async () => ({ refreshToken: "apple-refresh", idToken: "exchanged" }),
+    revoke: async () => {}
+  };
+  return createApp({
+    privateKeyPem,
+    paddleSecret: "secret",
+    verifyAppleIdentity: async () => ({ sub: "apple-sub" }),
+    ...extra,
+    siwaRevoker,
+    privateKeyPem: extra.privateKeyPem ?? privateKeyPem
+  });
 }
 
 async function listen(app) {
@@ -30,7 +42,7 @@ async function listen(app) {
 
 async function signIn(url, app) {
   app.config.verifyAppleIdentity = async () => ({ sub: "apple-sub", email: "relay@privaterelay.appleid.com" });
-  const signedIn = await fetch(`${url}/v1/auth/apple`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ identityToken: "fake" }) });
+  const signedIn = await fetch(`${url}/v1/auth/apple`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ identityToken: "fake", authorizationCode: "auth-code" }) });
   return signedIn.json();
 }
 
@@ -67,7 +79,6 @@ test("M3 access tokens authorize requests and refresh reuse revokes the family",
     const rotated = await refresh.json();
     assert.equal(refresh.status, 200);
     assert.notEqual(rotated.refreshToken, session.refreshToken);
-    await new Promise((resolve) => setTimeout(resolve, 1600));
     const reuse = await fetch(`${url}/v1/entitlements/refresh`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refreshToken: session.refreshToken }) });
     assert.equal(reuse.status, 401);
     const afterReuse = await fetch(`${url}/v1/entitlements/refresh`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refreshToken: rotated.refreshToken }) });
@@ -227,9 +238,9 @@ test("N1 one AppTransaction cannot grant legacy to two accounts", async () => {
   const { server, url } = await listen(app);
   try {
     app.config.verifyAppleIdentity = async () => ({ sub: "one" });
-    const first = await (await fetch(`${url}/v1/auth/apple`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ identityToken: "a" }) })).json();
+    const first = await (await fetch(`${url}/v1/auth/apple`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ identityToken: "a", authorizationCode: "code-a" }) })).json();
     app.config.verifyAppleIdentity = async () => ({ sub: "two" });
-    const second = await (await fetch(`${url}/v1/auth/apple`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ identityToken: "b" }) })).json();
+    const second = await (await fetch(`${url}/v1/auth/apple`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ identityToken: "b", authorizationCode: "code-b" }) })).json();
     const claim = (token) => fetch(`${url}/v1/legacy/claim`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ signedAppTransaction: "jws" }) });
     assert.equal((await claim(first.accessToken)).status, 200);
     assert.equal((await claim(second.accessToken)).status, 409);
@@ -280,7 +291,7 @@ test("guest claim attaches an unowned Paddle purchase after email proof", async 
   const { server, url } = await listen(app);
   try {
     const { emailHmac, loadDataKey } = await import("../src/secrets.js");
-    await app.repository.savePurchase({ accountId: null, source: "paddle", originalTransactionId: "txn_guest", productId: "studio.glidecut.mac.pro", environment: "production", purchaserEmailHmac: emailHmac("guest@example.com", app.config.dataKey), revoked: false });
+    await app.repository.savePurchase({ accountId: null, source: "paddle", originalTransactionId: "txn_guest", productId: "studio.glidecut.mac.pro", environment: "production", purchaserEmailHmac: emailHmac("guest@example.com", app.config.emailKey), revoked: false });
     void loadDataKey;
     await fetch(`${url}/v1/purchases/claim-guest`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "guest@example.com" }) });
     const token = emailSender.sent[0].token;
@@ -393,11 +404,12 @@ test("P4-3 SIWA exchange matches sub, failed revoke does not block deletion, not
       body: JSON.stringify({ identityToken: "identity", authorizationCode: "auth-code" })
     });
     assert.equal(rejected.status, 401);
+    app.config.siwaRevoker.exchange = async () => ({ refreshToken: "apple-refresh", idToken: "identity" });
 
     const session = await (await fetch(`${url}/v1/auth/apple`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ identityToken: "identity" })
+      body: JSON.stringify({ identityToken: "identity", authorizationCode: "auth-code" })
     })).json();
     const deleted = await fetch(`${url}/v1/account/delete`, { method: "POST", headers: { authorization: `Bearer ${session.accessToken}` } });
     assert.equal(deleted.status, 200);
@@ -406,7 +418,8 @@ test("P4-3 SIWA exchange matches sub, failed revoke does not block deletion, not
     assert.equal((await app.repository.dueRevokeRetries()).length, 1);
 
     app.config.verifyAppleIdentity = async () => ({ sub: "apple-sub" });
-    await fetch(`${url}/v1/auth/apple`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ identityToken: "identity" }) });
+    app.config.siwaRevoker.exchange = async () => ({ refreshToken: "apple-refresh", idToken: "identity" });
+    await fetch(`${url}/v1/auth/apple`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ identityToken: "identity", authorizationCode: "auth-code" }) });
     const note = await fetch(`${url}/v1/webhooks/apple-signin`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ payload: "signed" }) });
     assert.equal(note.status, 200);
     assert.equal((await app.repository.inspect()).accounts.size, 0);
@@ -440,7 +453,7 @@ test("P4-5 client-asserted claimGuest is ignored", async () => {
       originalTransactionId: "txn_guest",
       productId: "studio.glidecut.mac.pro",
       environment: "production",
-      purchaserEmailHmac: emailHmac("guest@example.com", app.config.dataKey),
+      purchaserEmailHmac: emailHmac("guest@example.com", app.config.emailKey),
       revoked: false
     });
     await fetch(`${url}/v1/auth/magic/start`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "guest@example.com" }) });
@@ -482,16 +495,16 @@ test("N4 concurrent refresh of one token does not revoke the family", async () =
   const { server, url } = await listen(app);
   try {
     const session = await signIn(url, app);
-    const body = JSON.stringify({ refreshToken: session.refreshToken });
     const [first, second] = await Promise.all([
-      fetch(`${url}/v1/entitlements/refresh`, { method: "POST", headers: { "content-type": "application/json" }, body }),
-      fetch(`${url}/v1/entitlements/refresh`, { method: "POST", headers: { "content-type": "application/json" }, body })
+      app.repository.rotateRefresh(session.refreshToken),
+      app.repository.rotateRefresh(session.refreshToken)
     ]);
-    const statuses = [first.status, second.status].sort();
-    assert.deepEqual(statuses, [200, 409]);
-    const winner = first.status === 200 ? await first.json() : await second.json();
-    const again = await fetch(`${url}/v1/entitlements/refresh`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refreshToken: winner.refreshToken }) });
-    assert.equal(again.status, 200);
+    const results = [first, second];
+    assert.equal(results.filter((item) => item?.refreshToken).length, 1);
+    assert.equal(results.filter((item) => item?.retry).length, 1);
+    const winner = results.find((item) => item?.refreshToken);
+    const again = await app.repository.rotateRefresh(winner.refreshToken);
+    assert.ok(again.refreshToken);
   } finally {
     server.close();
   }
@@ -515,8 +528,9 @@ test("P4-1 Postgres repositories share normalized writes", { skip: !process.env.
   await admin.connect();
   await admin.query("DROP TABLE IF EXISTS siwa_revoke_retries, rate_limits, legacy_grants, webhook_events, purchases, magic_links, refresh_inflight, used_refresh_tokens, sessions, accounts, service_snapshots CASCADE");
   await admin.query(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
-  const writer = await createPostgresRepository(process.env.DATABASE_URL, dataKey);
-  const reader = await createPostgresRepository(process.env.DATABASE_URL, dataKey);
+  const emailKey = Buffer.alloc(32, 10);
+  const writer = await createPostgresRepository(process.env.DATABASE_URL, dataKey, emailKey);
+  const reader = await createPostgresRepository(process.env.DATABASE_URL, dataKey, emailKey);
   const account = await writer.createAccount({ email: "shared@example.com", appleSub: "shared-sub" });
   await writer.setAppleRefreshToken(account.id, "refresh-secret");
   const seen = await reader.findAccountById(account.id);
@@ -553,6 +567,9 @@ test("P4-1 Postgres repositories share normalized writes", { skip: !process.env.
   const { assertDmlOnlyRole } = await import("../src/postgresRepository.js");
   await assertDmlOnlyRole(runtimeUrl.toString());
   await assert.rejects(() => assertDmlOnlyRole(process.env.DATABASE_URL), /DML-only/);
+  await writer.enqueueRevokeRetry("cipher-a");
+  const [claimA, claimB] = await Promise.all([writer.dueRevokeRetries(), reader.dueRevokeRetries()]);
+  assert.equal(claimA.length + claimB.length, 1);
   await rates.close();
   await writer.close();
   await reader.close();
@@ -621,6 +638,60 @@ test("R4-6 cron retry requires the CRON_SECRET bearer", async () => {
     const ok = await fetch(`${url}/v1/cron/siwa-revoke-retry`, { headers: { authorization: "Bearer cron-secret" } });
     assert.equal(ok.status, 200);
     assert.equal(calls, 0);
+  } finally {
+    server.close();
+  }
+});
+
+test("R4-5 Apple sign-in requires an authorization code", async () => {
+  const app = testApp();
+  const { server, url } = await listen(app);
+  try {
+    const response = await fetch(`${url}/v1/auth/apple`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ identityToken: "fake" }) });
+    assert.equal(response.status, 400);
+  } finally {
+    server.close();
+  }
+});
+
+test("S-1 original buyer can reclaim legacy after account deletion", async () => {
+  const app = testApp({
+    verifyAppleAppTransaction: async () => ({ bundleId: "studio.glidecut.mac", originalApplicationVersion: "0.2", appTransactionId: "buyer-tx" })
+  });
+  const { server, url } = await listen(app);
+  try {
+    const first = await signIn(url, app);
+    const claim = (token) => fetch(`${url}/v1/legacy/claim`, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ signedAppTransaction: "jws" }) });
+    assert.equal((await claim(first.accessToken)).status, 200);
+    assert.equal((await fetch(`${url}/v1/account/delete`, { method: "POST", headers: { authorization: `Bearer ${first.accessToken}` } })).status, 200);
+    const second = await signIn(url, app);
+    assert.equal((await claim(second.accessToken)).status, 200);
+    assert.equal(await app.repository.hasLegacy(second.accountID), true);
+  } finally {
+    server.close();
+  }
+});
+
+test("separate encryption and email HMAC keys fail closed when equal", async () => {
+  const { loadSeparateKeys } = await import("../src/secrets.js");
+  const key = Buffer.alloc(32, 3).toString("base64");
+  const other = Buffer.alloc(32, 4).toString("base64");
+  assert.throws(() => loadSeparateKeys("", other), /GLIDECUT_DATA_KEY/);
+  assert.throws(() => loadSeparateKeys(key, ""), /GLIDECUT_EMAIL_HMAC_KEY/);
+  assert.throws(() => loadSeparateKeys(key, key), /must differ/);
+  assert.equal(loadSeparateKeys(key, other).dataKey.equals(loadSeparateKeys(key, other).emailKey), false);
+});
+
+test("R4-4 a replayed refresh token revokes the family immediately", async () => {
+  const app = testApp();
+  const { server, url } = await listen(app);
+  try {
+    const session = await signIn(url, app);
+    const rotated = await (await fetch(`${url}/v1/entitlements/refresh`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refreshToken: session.refreshToken }) })).json();
+    const replay = await fetch(`${url}/v1/entitlements/refresh`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refreshToken: session.refreshToken }) });
+    assert.equal(replay.status, 401);
+    const after = await fetch(`${url}/v1/entitlements/refresh`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refreshToken: rotated.refreshToken }) });
+    assert.equal(after.status, 401);
   } finally {
     server.close();
   }

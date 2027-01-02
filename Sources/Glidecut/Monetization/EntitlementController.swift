@@ -24,6 +24,9 @@ final class EntitlementController {
         await ChinaPrivacy.refreshStorefront()
         if ChinaPrivacy.needsConsentScreen { showChinaConsent = true }
         account.restoreCachedSession()
+        store.onEntitlementsChanged = { [weak self] in
+            await self?.rederive()
+        }
         store.start()
         await rederive()
         if account.session != nil {
