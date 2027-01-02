@@ -51,6 +51,7 @@ enum MoviePipeline {
         plan: ZoomPlan,
         camera: CameraOverlay? = nil,
         audioOffsetMS: Int = 0,
+        presetName: String = AVAssetExportPresetHighestQuality,
         progress: @escaping @Sendable (Double) -> Void
     ) async throws {
         try Task.checkCancellation()
@@ -61,7 +62,7 @@ enum MoviePipeline {
         let source = try await Source(url: url)
         let range = try source.selection(trim)
         let render = try await Render(source: source, plan: plan, camera: camera, audioOffsetMS: audioOffsetMS)
-        guard let session = AVAssetExportSession(asset: render.asset, presetName: AVAssetExportPresetHighestQuality),
+        guard let session = AVAssetExportSession(asset: render.asset, presetName: presetName),
               session.supportedFileTypes.contains(.mp4) else { throw Failure.cannotExport }
         if render.video == nil, range.start > .zero || range.end < source.duration {
             // Render either cut boundary. Copying compressed samples may keep

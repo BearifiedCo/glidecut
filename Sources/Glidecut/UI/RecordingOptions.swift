@@ -42,7 +42,13 @@ struct RecordingOptions: View {
                         }
                     }
                     VStack(alignment: .leading, spacing: 8) {
-                        option("System audio", "speaker.wave.2", isOn: $browser.systemAudio)
+                        option("System audio", "speaker.wave.2", isOn: Binding(
+                            get: { browser.systemAudio },
+                            set: { enabled in
+                                if enabled && !studio.entitlements.request(.systemAudio) { return }
+                                browser.systemAudio = enabled
+                            }
+                        ))
                             .help("Capture app sound through the selected screen source")
                         InputMeter(inputs: inputs, channel: .system, enabled: browser.systemAudio)
                         if browser.systemAudio {
@@ -56,7 +62,11 @@ struct RecordingOptions: View {
                             pendingAccess("Camera") { browser.setCamera(false) }
                         } else {
                             option("Camera", "video", isOn: Binding(
-                                get: { browser.camera }, set: browser.setCamera
+                                get: { browser.camera },
+                                set: { enabled in
+                                    if enabled && !studio.entitlements.request(.camera) { return }
+                                    browser.setCamera(enabled)
+                                }
                             ))
                         }
                         deviceMenu("Camera", devices.cameras, selection: $devices.cameraID,
@@ -69,7 +79,13 @@ struct RecordingOptions: View {
                     }
                     Hairline()
                     VStack(alignment: .leading, spacing: 5) {
-                        option("Limit to 1080p", "leaf", isOn: $browser.limitToHD)
+                        option("Limit to 1080p", "leaf", isOn: Binding(
+                            get: { FeatureGate.recordingLimitToHD(userWantsHDLimit: browser.limitToHD, tier: studio.entitlements.tier) },
+                            set: { enabled in
+                                if !enabled && !studio.entitlements.request(.fourK) { return }
+                                browser.limitToHD = enabled
+                            }
+                        ))
                             .help("Reduce the number of pixels captured on large displays. Keep the source aspect ratio and 30 fps limit.")
                         Text(resolutionHint)
                             .font(.system(size: 11.5)).foregroundStyle(Color.glideMuted)

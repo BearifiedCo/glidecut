@@ -22,6 +22,10 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>GlideCutAccountAPIHost</key>
+	<string>accounts.glidecut.app</string>
+	<key>GlideCutProProductID</key>
+	<string>studio.glidecut.mac.pro</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationCategoryType</key>

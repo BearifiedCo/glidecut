@@ -1,6 +1,8 @@
+import AppKit
 import AVFoundation
 import AVKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct EditorView: View {
     @Bindable var movie: MovieEditor
@@ -97,12 +99,22 @@ struct EditorView: View {
             if movie.hasFocus {
                 Picker("Zoom amount", selection: Binding(
                     get: { movie.zoom },
-                    set: { movie.setZoom(enabled: true, amount: $0) }
+                    set: { amount in
+                        if amount != FeatureGate.freeZoom && FeatureGate.requiresPaywall(.adjustableZoom, tier: movie.accessTier) {
+                            movie.onProFeature?(.adjustableZoom)
+                            return
+                        }
+                        movie.setZoom(enabled: true, amount: amount)
+                    }
                 )) {
-                    ForEach([1.4, 1.8, 2.2, 2.6], id: \.self) { value in
+                    ForEach(FeatureGate.allowedZoomAmounts(for: movie.accessTier), id: \.self) { value in
                         Text(String(format: "%.1f×", value)).tag(value)
                     }
                 }.pickerStyle(.segmented).labelsHidden().disabled(!movie.enabled || movie.updating)
+                if FeatureGate.requiresPaywall(.adjustableZoom, tier: movie.accessTier) {
+                    Text("Free zoom is 1.8×. Other amounts are part of Pro.")
+                        .font(.caption).foregroundStyle(Color.glideMuted)
+                }
             }
             if movie.camera == nil || !movie.hasFocus {
                 Text(zoomDescription)
@@ -111,12 +123,23 @@ struct EditorView: View {
             }
             if let camera = movie.camera {
                 Hairline()
-                cameraControls(camera)
-                    .disabled(movie.updating)
+                if movie.accessTier.allows(.camera) || !BuildChannel.current.isOfficial {
+                    cameraControls(camera)
+                        .disabled(movie.updating)
+                } else {
+                    Text("This recording includes a camera take. Showing and editing the presenter overlay is part of Pro. The original files stay unchanged.")
+                        .font(.caption).foregroundStyle(Color.glideMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if movie.info.hasAudio {
                 Hairline()
-                audioTiming.disabled(movie.updating)
+                if movie.accessTier.allows(.manualAudioSync) || !BuildChannel.current.isOfficial {
+                    audioTiming.disabled(movie.updating)
+                } else {
+                    Text("Audio stays at the default sync. Manual adjustment is part of Pro.")
+                        .font(.caption).foregroundStyle(Color.glideMuted)
+                }
             }
             Hairline()
             Eyebrow("Output")
@@ -125,6 +148,8 @@ struct EditorView: View {
                 field("Frame size", "\(Int(movie.info.size.width)) × \(Int(movie.info.size.height))")
                 field("Duration", Timecode.string(movie.trim.duration, precise: true))
             }
+            Hairline()
+            projectActions
             Hairline()
             if let saved = movie.exported {
                 Button { NSWorkspace.shared.activateFileViewerSelecting([saved]) } label: {
@@ -197,6 +222,77 @@ struct EditorView: View {
                     .font(.caption).foregroundStyle(Color.glideMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    private var projectActions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Eyebrow("Project")
+            Button("Save project") {
+                if FeatureGate.requiresPaywall(.savedProjects, tier: movie.accessTier) {
+                    movie.onProFeature?(.savedProjects)
+                    return
+                }
+                saveProject()
+            }
+            Button("Save style template") {
+                if FeatureGate.requiresPaywall(.styleTemplates, tier: movie.accessTier) {
+                    movie.onProFeature?(.styleTemplates)
+                    return
+                }
+                saveTemplate()
+            }
+            Button("Batch export") {
+                if FeatureGate.requiresPaywall(.batchExport, tier: movie.accessTier) {
+                    movie.onProFeature?(.batchExport)
+                    return
+                }
+                movie.saveAs()
+            }
+        }
+    }
+
+    private func saveProject() {
+        do {
+            let bookmark = try ProjectFile.bookmark(for: movie.url)
+            let project = GlideProject(
+                version: GlideProject.currentVersion,
+                movieBookmark: bookmark,
+                movieName: movie.url.lastPathComponent,
+                trimStart: movie.trim.start,
+                trimEnd: movie.trim.end,
+                zoomEnabled: movie.enabled,
+                zoomAmount: movie.zoom,
+                showCamera: movie.showCamera,
+                cameraShape: movie.camera?.shape.rawValue,
+                cameraDiameter: movie.camera?.diameter,
+                cameraX: movie.camera?.position?.x,
+                cameraY: movie.camera?.position?.y,
+                audioOffsetMS: movie.audioOffsetMS
+            )
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.json]
+            panel.nameFieldStringValue = movie.url.deletingPathExtension().lastPathComponent + ".glidecut.json"
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            try ProjectFile.save(project, to: url)
+        } catch {
+            movie.onError?(error)
+        }
+    }
+
+    private func saveTemplate() {
+        do {
+            try StyleTemplateStore.save(StyleTemplate(
+                id: UUID(),
+                name: "Template \(StyleTemplateStore.loadAll().count + 1)",
+                zoomEnabled: movie.enabled,
+                zoomAmount: movie.zoom,
+                cameraShape: movie.camera?.shape.rawValue ?? CameraShape.circle.rawValue,
+                cameraDiameter: movie.camera?.diameter ?? 0.24,
+                showCamera: movie.showCamera
+            ))
+        } catch {
+            movie.onError?(error)
         }
     }
 
