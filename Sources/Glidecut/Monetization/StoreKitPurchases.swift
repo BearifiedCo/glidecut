@@ -52,13 +52,16 @@ final class StoreKitPurchases {
 
     func refresh() async {
         #if GLIDECUT_MAS
-        hasActivePurchase = false
+        var snapshots: [StoreKitEntitlementScan.Snapshot] = []
         for await entitlement in Transaction.currentEntitlements {
             guard case .verified(let transaction) = entitlement else { continue }
-            if transaction.productID == MonetizationConfig.productID, transaction.revocationDate == nil {
-                hasActivePurchase = true
-            }
+            snapshots.append(.init(
+                productID: transaction.productID,
+                revoked: transaction.revocationDate != nil,
+                familyShared: transaction.ownershipType == .familyShared
+            ))
         }
+        hasActivePurchase = StoreKitEntitlementScan.hasActivePro(productID: MonetizationConfig.productID, transactions: snapshots)
         do {
             let products = try await Product.products(for: [MonetizationConfig.productID])
             product = products.first

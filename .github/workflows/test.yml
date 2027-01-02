@@ -34,6 +34,19 @@ jobs:
     name: entitlement service
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: glidecut
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
     defaults:
       run:
         working-directory: server
@@ -46,6 +59,8 @@ jobs:
           node-version: "22"
       - run: npm ci
       - run: npm test
+        env:
+          DATABASE_URL: postgres://postgres:postgres@localhost:5432/glidecut
 
   mas-binary:
     name: MAS binary scan

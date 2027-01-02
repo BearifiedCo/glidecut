@@ -32,7 +32,7 @@ The default limiter is in-memory and is only for tests and local runs. Productio
 
 ## Persistence, email and recovery
 
-Production startup opens Postgres from `DATABASE_URL`, stores service state there, uses durable rate limits, and sends magic links through the email API key. Guest-claim recovery emails a magic link and attaches unowned Paddle purchases after the purchaser proves the email. Sign in with Apple revocation runs when the SIWA key is configured; otherwise the revoke route returns 501.
+Apply `schema.sql` separately before startup. The runtime role can read and write rows and cannot create tables. Production opens Postgres from `DATABASE_URL` and uses the normalized tables as the only source of truth. Apple refresh tokens and account emails are encrypted with AES-256-GCM using `GLIDECUT_DATA_KEY`. Guest-claim recovery trusts only the server-side magic-link flag. Sign in with Apple exchanges the authorization code on the server, stores the refresh token encrypted, and revokes it during authenticated account deletion. A failed revoke is logged and retried; it does not block deletion. There is no unauthenticated revoke route.
 
 ## Family Sharing
 

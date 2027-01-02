@@ -9,7 +9,8 @@ const REQUIRED = [
   "APPLE_APP_APPLE_ID",
   "APPLE_SIGNIN_CLIENT_ID",
   "DATABASE_URL",
-  "EMAIL_API_KEY"
+  "EMAIL_API_KEY",
+  "GLIDECUT_DATA_KEY"
 ];
 
 export function loadProductionConfig(env = process.env) {
@@ -35,6 +36,7 @@ export function loadProductionConfig(env = process.env) {
     productId: env.GLIDECUT_PRODUCT_ID || "studio.glidecut.mac.pro",
     databaseUrl: env.DATABASE_URL,
     emailApiKey: env.EMAIL_API_KEY,
+    dataKey: env.GLIDECUT_DATA_KEY,
     verifyAppleTransaction: (jws) => verifyAppleTransaction(verifiers, jws),
     verifyAppleNotification: (jws) => verifyAppleNotification(verifiers, jws),
     verifyAppleAppTransaction: (jws) => verifyAppleAppTransaction(verifiers, jws),
