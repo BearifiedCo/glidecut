@@ -2,12 +2,27 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from "node:
 
 const VERSION = "v1";
 
-export function loadDataKey(raw) {
+function loadKey(raw, name) {
   const value = String(raw ?? "").trim();
-  if (!value) throw new Error("GLIDECUT_DATA_KEY is required");
+  if (!value) throw new Error(`${name} is required`);
   const key = Buffer.from(value, "base64");
-  if (key.length !== 32) throw new Error("GLIDECUT_DATA_KEY must be 32 bytes of base64");
+  if (key.length !== 32) throw new Error(`${name} must be 32 bytes of base64`);
   return key;
+}
+
+export function loadDataKey(raw) {
+  return loadKey(raw, "GLIDECUT_DATA_KEY");
+}
+
+export function loadEmailHmacKey(raw) {
+  return loadKey(raw, "GLIDECUT_EMAIL_HMAC_KEY");
+}
+
+export function loadSeparateKeys(dataRaw, emailRaw) {
+  const dataKey = loadDataKey(dataRaw);
+  const emailKey = loadEmailHmacKey(emailRaw);
+  if (dataKey.equals(emailKey)) throw new Error("GLIDECUT_DATA_KEY and GLIDECUT_EMAIL_HMAC_KEY must differ");
+  return { dataKey, emailKey };
 }
 
 export function encryptSecret(plaintext, key) {

@@ -5,7 +5,7 @@ import { decryptSecret, emailHmac, encryptSecret } from "./secrets.js";
 const ACCESS_TTL_MS = 15 * 60 * 1000;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-export function createMemoryRepository(dataKey) {
+export function createMemoryRepository(dataKey, emailKey = dataKey) {
   const state = {
     accounts: new Map(),
     emailIndex: new Map(),
@@ -51,7 +51,7 @@ export function createMemoryRepository(dataKey) {
       return accountView(state.accounts.get(id));
     },
     async findAccountByEmail(email) {
-      const id = state.emailIndex.get(emailHmac(email, dataKey));
+      const id = state.emailIndex.get(emailHmac(email, emailKey));
       return id ? accountView(state.accounts.get(id)) : null;
     },
     async findAccountByAppleSub(sub) {
@@ -62,7 +62,7 @@ export function createMemoryRepository(dataKey) {
       const id = randomUUID();
       const row = {
         id,
-        emailHmac: email ? emailHmac(email, dataKey) : null,
+        emailHmac: email ? emailHmac(email, emailKey) : null,
         emailCiphertext: email ? encryptSecret(email, dataKey) : null,
         appleSub,
         appleRefreshCiphertext: null
@@ -130,7 +130,6 @@ export function createMemoryRepository(dataKey) {
         return await locked(async () => {
           const used = state.usedRefresh.get(hash);
           if (used) {
-            if (Date.now() - used.usedAt < 1500) return { retry: true };
             repo.revokeFamilySync(used.familyId);
             return { reused: true };
           }
@@ -211,7 +210,8 @@ export function createMemoryRepository(dataKey) {
       return state.legacy.has(accountId);
     },
     async claimLegacy(accountId, transactionId, source) {
-      if (state.legacyByTransaction.has(transactionId) && state.legacyByTransaction.get(transactionId) !== accountId) return { claimed: true };
+      const owner = state.legacyByTransaction.get(transactionId);
+      if (state.legacyByTransaction.has(transactionId) && owner && owner !== accountId) return { claimed: true };
       state.legacy.set(accountId, { source, transactionId });
       state.legacyByTransaction.set(transactionId, accountId);
       return { claimed: false };
@@ -221,6 +221,11 @@ export function createMemoryRepository(dataKey) {
     },
     async addEvent(eventId) {
       state.events.add(eventId);
+    },
+    async claimEvent(eventId) {
+      if (state.events.has(eventId)) return false;
+      state.events.add(eventId);
+      return true;
     },
     async enqueueRevokeRetry(tokenCiphertext) {
       const id = randomUUID();

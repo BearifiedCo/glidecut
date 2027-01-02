@@ -3,19 +3,27 @@ import { safeLog } from "./log.js";
 import { clientIP, createMemoryRateStore } from "./rateLimit.js";
 import { createMemoryRepository } from "./memoryRepository.js";
 import { safeEqual } from "./crypto.js";
-import { decryptSecret, emailHmac, encryptSecret, loadDataKey } from "./secrets.js";
+import { decryptSecret, emailHmac, encryptSecret, loadSeparateKeys } from "./secrets.js";
 
 const MAGIC_TTL_MS = 15 * 60 * 1000;
 const MAX_BODY_BYTES = 64 * 1024;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const TEST_DATA_KEY = Buffer.alloc(32, 7).toString("base64");
+const TEST_EMAIL_KEY = Buffer.alloc(32, 8).toString("base64");
 
 export function createApp(options = {}) {
   if (!options.privateKeyPem) throw new Error("privateKeyPem is required");
   if (!options.paddleSecret) throw new Error("paddleSecret is required");
 
-  const dataKey = options.dataKey ?? loadDataKey(TEST_DATA_KEY);
-  const repo = options.repository ?? createMemoryRepository(dataKey);
+  const keys = options.dataKey && options.emailKey
+    ? loadSeparateKeys(
+      Buffer.isBuffer(options.dataKey) ? options.dataKey.toString("base64") : options.dataKey,
+      Buffer.isBuffer(options.emailKey) ? options.emailKey.toString("base64") : options.emailKey
+    )
+    : loadSeparateKeys(TEST_DATA_KEY, TEST_EMAIL_KEY);
+  const dataKey = keys.dataKey;
+  const emailKey = keys.emailKey;
+  const repo = options.repository ?? createMemoryRepository(dataKey, emailKey);
   const rateStore = options.rateStore ?? createMemoryRateStore();
   const config = {
     audience: options.audience ?? "studio.glidecut.mac",
@@ -32,7 +40,8 @@ export function createApp(options = {}) {
     emailSender: options.emailSender,
     siwaRevoker: options.siwaRevoker,
     cronSecret: options.cronSecret,
-    dataKey
+    dataKey,
+    emailKey
   };
 
   async function entitlementFor(accountId) {
@@ -144,7 +153,7 @@ export function createApp(options = {}) {
         if (email.includes("@")) {
           const token = randomToken();
           await repo.putMagicLink(hashToken(token), {
-            emailHmac: emailHmac(email, dataKey),
+            emailHmac: emailHmac(email, emailKey),
             emailCiphertext: encryptSecret(email, dataKey),
             claimGuest: false,
             expiresAt: Date.now() + MAGIC_TTL_MS
@@ -175,17 +184,15 @@ export function createApp(options = {}) {
         if (!config.verifyAppleIdentity) return send(res, 503, { error: "unconfigured" });
         const { json } = await readBody(req);
         const identity = await config.verifyAppleIdentity(json.identityToken);
-        let refreshToken = null;
-        if (json.authorizationCode) {
-          if (!config.siwaRevoker?.ready || !config.siwaRevoker.exchange) return send(res, 503, { error: "unconfigured" });
-          const exchanged = await config.siwaRevoker.exchange(String(json.authorizationCode));
-          const exchangedIdentity = await config.verifyAppleIdentity(exchanged.idToken);
-          if (exchangedIdentity.sub !== identity.sub) return send(res, 401, { error: "unauthorized" });
-          refreshToken = exchanged.refreshToken;
-        }
+        const authorizationCode = String(json.authorizationCode ?? "");
+        if (!authorizationCode) return send(res, 400, { error: "invalid" });
+        if (!config.siwaRevoker?.ready || !config.siwaRevoker.exchange) return send(res, 503, { error: "unconfigured" });
+        const exchanged = await config.siwaRevoker.exchange(authorizationCode);
+        const exchangedIdentity = await config.verifyAppleIdentity(exchanged.idToken);
+        if (exchangedIdentity.sub !== identity.sub) return send(res, 401, { error: "unauthorized" });
         let account = await repo.findAccountByAppleSub(identity.sub);
         if (!account) account = await repo.createAccount({ appleSub: identity.sub, email: identity.email ?? null });
-        if (refreshToken) await repo.setAppleRefreshToken(account.id, refreshToken);
+        await repo.setAppleRefreshToken(account.id, exchanged.refreshToken);
         return send(res, 200, await sessionResponse(await repo.findAccountById(account.id)));
       }
 
@@ -271,35 +278,40 @@ export function createApp(options = {}) {
         }
         const eventId = paddleEventId(json);
         if (!eventId) return send(res, 400, { error: "event" });
-        if (await repo.hasEvent(`paddle:${eventId}`)) return send(res, 200, { ok: true, duplicate: true });
-        const transactionId = json.data?.transaction_id ?? json.data?.id;
-        const accountId = json.data?.custom_data?.account_id ?? null;
-        if (accountId && (!UUID.test(accountId) || !(await repo.findAccountById(accountId)))) {
-          return send(res, 400, { error: "account" });
-        }
-        if (json.event_type === "transaction.completed" && transactionId) {
-          const existing = await repo.getPurchase(transactionId);
-          if (!existing) {
-            const purchaserEmail = String(json.data?.customer?.email ?? json.data?.email ?? "").trim().toLowerCase();
-            await repo.savePurchase({
-              accountId,
-              source: "paddle",
-              originalTransactionId: transactionId,
-              productId: config.productId,
-              environment: "production",
-              purchaserEmailHmac: purchaserEmail ? emailHmac(purchaserEmail, dataKey) : null,
-              revoked: false
-            });
+        const outcome = await repo.withTransaction(async (tx) => {
+          if (!(await tx.claimEvent(`paddle:${eventId}`, "paddle"))) return { duplicate: true };
+          const transactionId = json.data?.transaction_id ?? json.data?.id;
+          const accountId = json.data?.custom_data?.account_id ?? null;
+          if (accountId && (!UUID.test(accountId) || !(await tx.findAccountById(accountId)))) {
+            const error = new Error("account");
+            error.status = 400;
+            throw error;
           }
-        }
-        const action = json.data?.action;
-        const status = json.data?.status;
-        const approvedReversal = json.event_type === "adjustment.updated" || json.event_type === "adjustment.created";
-        if (approvedReversal && ["refund", "chargeback"].includes(action) && status === "approved" && transactionId) {
-          const purchase = await repo.getPurchase(transactionId);
-          if (purchase) await repo.savePurchase({ ...purchase, revoked: true });
-        }
-        await repo.addEvent(`paddle:${eventId}`, "paddle");
+          if (json.event_type === "transaction.completed" && transactionId) {
+            const existing = await tx.getPurchase(transactionId);
+            if (!existing) {
+              const purchaserEmail = String(json.data?.customer?.email ?? json.data?.email ?? "").trim().toLowerCase();
+              await tx.savePurchase({
+                accountId,
+                source: "paddle",
+                originalTransactionId: transactionId,
+                productId: config.productId,
+                environment: "production",
+                purchaserEmailHmac: purchaserEmail ? emailHmac(purchaserEmail, emailKey) : null,
+                revoked: false
+              });
+            }
+          }
+          const action = json.data?.action;
+          const status = json.data?.status;
+          const approvedReversal = json.event_type === "adjustment.updated" || json.event_type === "adjustment.created";
+          if (approvedReversal && ["refund", "chargeback"].includes(action) && status === "approved" && transactionId) {
+            const purchase = await tx.getPurchase(transactionId);
+            if (purchase) await tx.savePurchase({ ...purchase, revoked: true });
+          }
+          return { ok: true };
+        });
+        if (outcome.duplicate) return send(res, 200, { ok: true, duplicate: true });
         safeLog("paddle_webhook", { type: json.event_type });
         return send(res, 200, { ok: true });
       }
@@ -312,19 +324,22 @@ export function createApp(options = {}) {
         const decoded = await config.verifyAppleNotification(json.signedPayload);
         const eventId = decoded.notificationUUID;
         if (!eventId) return send(res, 400, { error: "event" });
-        if (await repo.hasEvent(`apple:${eventId}`)) return send(res, 200, { ok: true, duplicate: true });
         const signedTransaction = decoded.data?.signedTransactionInfo;
         if (typeof signedTransaction !== "string") return send(res, 400, { error: "transaction" });
         const transaction = await config.verifyAppleTransaction(signedTransaction);
-        const original = transaction.originalTransactionId;
-        if (["REFUND", "REVOKE"].includes(decoded.notificationType) && original) {
-          const purchase = await repo.getPurchase(original);
-          if (purchase) await repo.savePurchase({ ...purchase, revoked: true });
-        }
-        if (decoded.notificationType === "REFUND_REVERSED" && original) {
-          await repo.clearPurchaseRevocation(original);
-        }
-        await repo.addEvent(`apple:${eventId}`, "apple");
+        const outcome = await repo.withTransaction(async (tx) => {
+          if (!(await tx.claimEvent(`apple:${eventId}`, "apple"))) return { duplicate: true };
+          const original = transaction.originalTransactionId;
+          if (["REFUND", "REVOKE"].includes(decoded.notificationType) && original) {
+            const purchase = await tx.getPurchase(original);
+            if (purchase) await tx.savePurchase({ ...purchase, revoked: true });
+          }
+          if (decoded.notificationType === "REFUND_REVERSED" && original) {
+            await tx.clearPurchaseRevocation(original);
+          }
+          return { ok: true };
+        });
+        if (outcome.duplicate) return send(res, 200, { ok: true, duplicate: true });
         safeLog("apple_webhook", { type: decoded.notificationType });
         return send(res, 200, { ok: true });
       }
@@ -368,7 +383,7 @@ export function createApp(options = {}) {
         if (email.includes("@")) {
           const token = randomToken();
           await repo.putMagicLink(hashToken(token), {
-            emailHmac: emailHmac(email, dataKey),
+            emailHmac: emailHmac(email, emailKey),
             emailCiphertext: encryptSecret(email, dataKey),
             claimGuest: true,
             expiresAt: Date.now() + MAGIC_TTL_MS
@@ -381,6 +396,7 @@ export function createApp(options = {}) {
       return send(res, 404, { error: "not_found" });
     } catch (error) {
       if (error.status === 413) return send(res, 413, { error: "too_large" });
+      if (error.status === 400) return send(res, 400, { error: error.message === "account" ? "account" : "invalid" });
       safeLog("request_failed", { path: url.pathname });
       return send(res, 400, { error: "invalid" });
     }
