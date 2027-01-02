@@ -130,7 +130,8 @@ final class AccountClient {
     }
 
     func signOutRemote() async {
-        _ = try? await send(path: "/v1/auth/sign-out", body: [:])
+        guard let refresh = KeychainStore.get(.refreshToken) else { return }
+        _ = try? await send(path: "/v1/auth/sign-out", body: ["refreshToken": refresh])
     }
 
     func signOut(clearLegacy: Bool) {

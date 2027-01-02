@@ -2,6 +2,7 @@ import { hashToken, randomToken, signEntitlement } from "./crypto.js";
 import { safeLog } from "./log.js";
 import { clientIP, createMemoryRateStore } from "./rateLimit.js";
 import { createMemoryRepository } from "./memoryRepository.js";
+import { safeEqual } from "./crypto.js";
 import { decryptSecret, emailHmac, encryptSecret, loadDataKey } from "./secrets.js";
 
 const MAGIC_TTL_MS = 15 * 60 * 1000;
@@ -30,6 +31,7 @@ export function createApp(options = {}) {
     verifyAppleSignInNotification: options.verifyAppleSignInNotification,
     emailSender: options.emailSender,
     siwaRevoker: options.siwaRevoker,
+    cronSecret: options.cronSecret,
     dataKey
   };
 
@@ -188,9 +190,10 @@ export function createApp(options = {}) {
       }
 
       if (req.method === "POST" && url.pathname === "/v1/auth/sign-out") {
-        const header = req.headers.authorization ?? "";
-        const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-        await repo.revokeAccess(token);
+        const { json } = await readBody(req);
+        const refreshToken = String(json.refreshToken ?? "");
+        if (!refreshToken) return send(res, 401, { error: "unauthorized" });
+        await repo.revokeRefresh(refreshToken);
         return send(res, 200, { ok: true });
       }
 
@@ -218,21 +221,18 @@ export function createApp(options = {}) {
         if (decoded.bundleId !== config.bundleId || decoded.productId !== config.productId) {
           return send(res, 400, { error: "invalid" });
         }
+        if (decoded.revocationDate) return send(res, 403, { error: "revoked" });
         if (decoded.appAccountToken && decoded.appAccountToken !== account.id) {
           return send(res, 409, { error: "account" });
         }
-        const existing = await repo.getPurchase(decoded.originalTransactionId);
-        if (existing && existing.accountId && existing.accountId !== account.id) {
-          return send(res, 409, { error: "claimed" });
-        }
-        await repo.savePurchase({
+        const attached = await repo.attachPurchase({
           accountId: account.id,
           source: "apple",
           originalTransactionId: decoded.originalTransactionId,
           productId: decoded.productId,
-          environment: decoded.environment ?? "Sandbox",
-          revoked: Boolean(decoded.revocationDate)
+          environment: decoded.environment ?? "Sandbox"
         });
+        if (attached.claimed) return send(res, 409, { error: "claimed" });
         safeLog("apple_purchase_attached", { source: "apple" });
         return send(res, 200, { entitlement: await entitlementFor(account.id) });
       }
@@ -322,8 +322,7 @@ export function createApp(options = {}) {
           if (purchase) await repo.savePurchase({ ...purchase, revoked: true });
         }
         if (decoded.notificationType === "REFUND_REVERSED" && original) {
-          const purchase = await repo.getPurchase(original);
-          if (purchase) await repo.savePurchase({ ...purchase, revoked: false });
+          await repo.clearPurchaseRevocation(original);
         }
         await repo.addEvent(`apple:${eventId}`, "apple");
         safeLog("apple_webhook", { type: decoded.notificationType });
@@ -346,6 +345,16 @@ export function createApp(options = {}) {
           }
         }
         await repo.addEvent(eventId, "apple-signin");
+        return send(res, 200, { ok: true });
+      }
+
+      if ((req.method === "GET" || req.method === "POST") && url.pathname === "/v1/cron/siwa-revoke-retry") {
+        const header = String(req.headers.authorization ?? "");
+        const presented = header.startsWith("Bearer ") ? header.slice(7) : "";
+        if (!config.cronSecret || !presented || !safeEqual(hashToken(presented), hashToken(config.cronSecret))) {
+          return send(res, 401, { error: "unauthorized" });
+        }
+        await retryRevokes();
         return send(res, 200, { ok: true });
       }
 

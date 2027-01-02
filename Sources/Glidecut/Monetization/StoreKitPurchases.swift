@@ -38,7 +38,7 @@ final class StoreKitPurchases {
         updates?.cancel()
         updates = Task { [weak self] in
             for await update in Transaction.updates {
-                await self?.finishAndRecompute(update)
+                await self?.handleTransactionUpdate(update)
             }
         }
         Task { await refresh() }
@@ -136,15 +136,18 @@ final class StoreKitPurchases {
         return nil
     }
 
-    /// Finish the update, then recompute Pro from the full currentEntitlements
-    /// set. A single revoked family-shared transaction must not clear another
-    /// still-valid entitlement.
-    private func finishAndRecompute(_ result: VerificationResult<Transaction>) async {
+    /// Every Transaction.updates event finishes a verified transaction, then
+    /// re-derives Pro from the full currentEntitlements set.
+    private func handleTransactionUpdate(_ result: VerificationResult<Transaction>) async {
         #if GLIDECUT_MAS
         if case .verified(let transaction) = result {
             await transaction.finish()
         }
         await refresh()
         #endif
+    }
+
+    private func finishAndRecompute(_ result: VerificationResult<Transaction>) async {
+        await handleTransactionUpdate(result)
     }
 }

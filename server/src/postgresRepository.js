@@ -5,6 +5,30 @@ import { decryptSecret, emailHmac, encryptSecret } from "./secrets.js";
 const ACCESS_TTL_MS = 15 * 60 * 1000;
 const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+export async function assertDmlOnlyRole(databaseUrl) {
+  const { default: pg } = await import("pg");
+  const client = new pg.Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    const result = await client.query(`
+      SELECT r.rolsuper, r.rolcreatedb, r.rolcreaterole,
+             has_schema_privilege(current_user, 'public', 'CREATE') AS can_create,
+             EXISTS (
+               SELECT 1 FROM pg_tables
+               WHERE schemaname = 'public' AND tableowner = current_user
+             ) AS owns_tables
+      FROM pg_roles r
+      WHERE r.rolname = current_user
+    `);
+    const row = result.rows[0];
+    if (!row || row.rolsuper || row.rolcreatedb || row.rolcreaterole || row.can_create || row.owns_tables) {
+      throw new Error("DATABASE_URL must use the DML-only glidecut_entitlements role");
+    }
+  } finally {
+    await client.end();
+  }
+}
+
 export async function createPostgresRepository(databaseUrl, dataKey) {
   const { default: pg } = await import("pg");
   const pool = new pg.Pool({ connectionString: databaseUrl });
@@ -132,6 +156,15 @@ export async function createPostgresRepository(databaseUrl, dataKey) {
         await q("INSERT INTO used_refresh_tokens (refresh_hash, family_id) VALUES ($1, $2)", [hash, row.family_id]);
         return repo.issueSession(row.account_id, row.family_id);
       },
+      async revokeRefresh(refreshToken) {
+        const hash = hashToken(refreshToken);
+        const current = await q("SELECT family_id FROM sessions WHERE refresh_hash = $1", [hash]);
+        const used = current.rows[0] ? null : await q("SELECT family_id FROM used_refresh_tokens WHERE refresh_hash = $1", [hash]);
+        const familyId = current.rows[0]?.family_id ?? used?.rows[0]?.family_id;
+        if (!familyId) return false;
+        await q("DELETE FROM sessions WHERE family_id = $1", [familyId]);
+        return true;
+      },
       async revokeAccess(accessToken) {
         const result = await q("SELECT family_id FROM sessions WHERE access_hash = $1", [hashToken(accessToken)]);
         if (!result.rows[0]) return false;
@@ -179,11 +212,29 @@ export async function createPostgresRepository(databaseUrl, dataKey) {
           `INSERT INTO purchases (id, account_id, source, original_transaction_id, product_id, environment, purchaser_email_hmac, revoked)
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
            ON CONFLICT (original_transaction_id) DO UPDATE SET
-             account_id = EXCLUDED.account_id,
-             revoked = EXCLUDED.revoked,
+             account_id = COALESCE(EXCLUDED.account_id, purchases.account_id),
+             revoked = purchases.revoked OR EXCLUDED.revoked,
              purchaser_email_hmac = COALESCE(EXCLUDED.purchaser_email_hmac, purchases.purchaser_email_hmac)`,
           [randomUUID(), purchase.accountId, purchase.source, purchase.originalTransactionId, purchase.productId, purchase.environment, purchase.purchaserEmailHmac ?? null, Boolean(purchase.revoked)]
         );
+      },
+      async attachPurchase(purchase) {
+        const result = await q(
+          `INSERT INTO purchases (id, account_id, source, original_transaction_id, product_id, environment, purchaser_email_hmac, revoked)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, false)
+           ON CONFLICT (original_transaction_id) DO UPDATE SET
+             account_id = EXCLUDED.account_id,
+             revoked = purchases.revoked OR EXCLUDED.revoked,
+             purchaser_email_hmac = COALESCE(EXCLUDED.purchaser_email_hmac, purchases.purchaser_email_hmac)
+           WHERE purchases.account_id IS NULL OR purchases.account_id = EXCLUDED.account_id
+           RETURNING original_transaction_id, revoked`,
+          [randomUUID(), purchase.accountId, purchase.source, purchase.originalTransactionId, purchase.productId, purchase.environment, purchase.purchaserEmailHmac ?? null]
+        );
+        if (!result.rows[0]) return { claimed: true };
+        return { claimed: false, revoked: result.rows[0].revoked };
+      },
+      async clearPurchaseRevocation(transactionId) {
+        await q("UPDATE purchases SET revoked = false WHERE original_transaction_id = $1", [transactionId]);
       },
       async claimGuestPurchases(accountId, emailHmacValue) {
         await q(
@@ -200,19 +251,15 @@ export async function createPostgresRepository(databaseUrl, dataKey) {
         return result.rowCount > 0;
       },
       async claimLegacy(accountId, transactionId, source) {
-        const existing = await q("SELECT account_id FROM legacy_grants WHERE app_transaction_id = $1", [transactionId]);
-        if (existing.rows[0] && existing.rows[0].account_id !== accountId) return { claimed: true };
-        try {
-          await q(
-            `INSERT INTO legacy_grants (account_id, source, app_transaction_id)
-             VALUES ($1, $2, $3)
-             ON CONFLICT (account_id) DO UPDATE SET source = EXCLUDED.source, app_transaction_id = EXCLUDED.app_transaction_id`,
-            [accountId, source, transactionId]
-          );
-        } catch (error) {
-          if (error.code === "23505") return { claimed: true };
-          throw error;
-        }
+        const result = await q(
+          `INSERT INTO legacy_grants (app_transaction_id, account_id, source)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (app_transaction_id) DO UPDATE SET source = EXCLUDED.source
+           WHERE legacy_grants.account_id = EXCLUDED.account_id
+           RETURNING app_transaction_id`,
+          [transactionId, accountId, source]
+        );
+        if (!result.rows[0]) return { claimed: true };
         return { claimed: false };
       },
       async hasEvent(eventId) {

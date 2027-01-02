@@ -1,5 +1,6 @@
 -- Least-privilege entitlement schema. Apply this migration separately.
--- The runtime database role must not run DDL.
+-- The runtime database role must be DML-only: SELECT, INSERT, UPDATE, DELETE.
+-- It must not own these tables and must not have CREATE on schema public.
 -- No recordings, cursor data, device fingerprints or payment card details.
 
 CREATE TABLE accounts (
@@ -64,11 +65,13 @@ CREATE TABLE webhook_events (
 );
 
 CREATE TABLE legacy_grants (
-  account_id UUID PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+  app_transaction_id TEXT PRIMARY KEY,
+  account_id UUID REFERENCES accounts(id) ON DELETE SET NULL,
   source TEXT NOT NULL,
-  app_transaction_id TEXT NOT NULL UNIQUE,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+CREATE UNIQUE INDEX legacy_grants_account_id ON legacy_grants (account_id) WHERE account_id IS NOT NULL;
 
 CREATE TABLE rate_limits (
   key TEXT PRIMARY KEY,

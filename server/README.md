@@ -32,7 +32,7 @@ The default limiter is in-memory and is only for tests and local runs. Productio
 
 ## Persistence, email and recovery
 
-Apply `schema.sql` separately before startup. The runtime role can read and write rows and cannot create tables. Production opens Postgres from `DATABASE_URL` and uses the normalized tables as the only source of truth. Apple refresh tokens and account emails are encrypted with AES-256-GCM using `GLIDECUT_DATA_KEY`. Guest-claim recovery trusts only the server-side magic-link flag. Sign in with Apple exchanges the authorization code on the server, stores the refresh token encrypted, and revokes it during authenticated account deletion. A failed revoke is logged and retried; it does not block deletion. There is no unauthenticated revoke route.
+Apply `schema.sql` separately before startup. Production `DATABASE_URL` must use the DML-only `glidecut_entitlements` role. Startup fails if that role is a superuser, can create databases or roles, has `CREATE` on schema `public`, or owns the entitlement tables. Runtime code never runs DDL. Failed Sign in with Apple revocations are retried by the Vercel Cron route `/v1/cron/siwa-revoke-retry`, which requires `Authorization: Bearer $CRON_SECRET`. Production opens Postgres from `DATABASE_URL` and uses the normalized tables as the only source of truth. Apple refresh tokens and account emails are encrypted with AES-256-GCM using `GLIDECUT_DATA_KEY`. Guest-claim recovery trusts only the server-side magic-link flag. Sign in with Apple exchanges the authorization code on the server, stores the refresh token encrypted, and revokes it during authenticated account deletion. A failed revoke is logged and retried; it does not block deletion. There is no unauthenticated revoke route.
 
 ## Family Sharing
 

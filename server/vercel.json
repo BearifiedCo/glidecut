@@ -2,6 +2,7 @@
   "version": 2,
   "builds": [{ "src": "src/server.js", "use": "@vercel/node" }],
   "routes": [{ "src": "/(.*)", "dest": "src/server.js" }],
+  "crons": [{ "path": "/v1/cron/siwa-revoke-retry", "schedule": "*/5 * * * *" }],
   "headers": [
     {
       "source": "/(.*)",

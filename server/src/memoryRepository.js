@@ -89,7 +89,7 @@ export function createMemoryRepository(dataKey) {
         }
       }
       const grant = state.legacy.get(accountId);
-      if (grant) state.legacyByTransaction.delete(grant.transactionId);
+      if (grant) state.legacyByTransaction.set(grant.transactionId, null);
       state.legacy.delete(accountId);
       for (const purchase of state.purchases.values()) {
         if (purchase.accountId === accountId) purchase.accountId = null;
@@ -154,6 +154,14 @@ export function createMemoryRepository(dataKey) {
         }
       }
     },
+    async revokeRefresh(refreshToken) {
+      const hash = hashToken(refreshToken);
+      const current = state.sessionsByRefresh.get(hash);
+      const familyId = current?.familyId ?? state.usedRefresh.get(hash)?.familyId;
+      if (!familyId) return false;
+      repo.revokeFamilySync(familyId);
+      return true;
+    },
     async revokeAccess(accessToken) {
       const session = state.sessionsByAccess.get(hashToken(accessToken));
       if (!session) return false;
@@ -173,7 +181,23 @@ export function createMemoryRepository(dataKey) {
       return state.purchases.get(transactionId) ?? null;
     },
     async savePurchase(purchase) {
-      state.purchases.set(purchase.originalTransactionId, { ...purchase });
+      const existing = state.purchases.get(purchase.originalTransactionId);
+      state.purchases.set(purchase.originalTransactionId, {
+        ...purchase,
+        accountId: purchase.accountId ?? existing?.accountId ?? null,
+        revoked: Boolean(existing?.revoked) || Boolean(purchase.revoked)
+      });
+    },
+    async attachPurchase(purchase) {
+      const existing = state.purchases.get(purchase.originalTransactionId);
+      if (existing?.accountId && existing.accountId !== purchase.accountId) return { claimed: true };
+      const revoked = Boolean(existing?.revoked);
+      state.purchases.set(purchase.originalTransactionId, { ...existing, ...purchase, revoked });
+      return { claimed: false, revoked };
+    },
+    async clearPurchaseRevocation(transactionId) {
+      const existing = state.purchases.get(transactionId);
+      if (existing) existing.revoked = false;
     },
     async claimGuestPurchases(accountId, emailHmacValue) {
       for (const purchase of state.purchases.values()) {
@@ -187,8 +211,7 @@ export function createMemoryRepository(dataKey) {
       return state.legacy.has(accountId);
     },
     async claimLegacy(accountId, transactionId, source) {
-      const claimedBy = state.legacyByTransaction.get(transactionId);
-      if (claimedBy && claimedBy !== accountId) return { claimed: true };
+      if (state.legacyByTransaction.has(transactionId) && state.legacyByTransaction.get(transactionId) !== accountId) return { claimed: true };
       state.legacy.set(accountId, { source, transactionId });
       state.legacyByTransaction.set(transactionId, accountId);
       return { claimed: false };

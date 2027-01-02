@@ -72,8 +72,12 @@ test("M3 access tokens authorize requests and refresh reuse revokes the family",
     assert.equal(reuse.status, 401);
     const afterReuse = await fetch(`${url}/v1/entitlements/refresh`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refreshToken: rotated.refreshToken }) });
     assert.equal(afterReuse.status, 401);
-    const signedOut = await fetch(`${url}/v1/auth/sign-out`, { method: "POST", headers: { authorization: `Bearer ${session.accessToken}` } });
+    const missingRefresh = await fetch(`${url}/v1/auth/sign-out`, { method: "POST", headers: { authorization: `Bearer ${session.accessToken}`, "content-type": "application/json" }, body: "{}" });
+    assert.equal(missingRefresh.status, 401);
+    const signedOut = await fetch(`${url}/v1/auth/sign-out`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refreshToken: rotated.refreshToken }) });
     assert.equal(signedOut.status, 200);
+    const afterSignOut = await fetch(`${url}/v1/entitlements/refresh`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ refreshToken: rotated.refreshToken }) });
+    assert.equal(afterSignOut.status, 401);
   } finally {
     server.close();
   }
@@ -546,8 +550,78 @@ test("P4-1 Postgres repositories share normalized writes", { skip: !process.env.
   await assert.rejects(() => runtime.query("CREATE TABLE should_fail (id int)"), /permission denied|must be owner/i);
   await runtime.query("SELECT count(*) FROM accounts");
   await runtime.end();
+  const { assertDmlOnlyRole } = await import("../src/postgresRepository.js");
+  await assertDmlOnlyRole(runtimeUrl.toString());
+  await assert.rejects(() => assertDmlOnlyRole(process.env.DATABASE_URL), /DML-only/);
   await rates.close();
   await writer.close();
   await reader.close();
   await admin.end();
+});
+
+test("R4-1 refund stays revoked on re-attach and clears only on REFUND_REVERSED", async () => {
+  const app = testApp({
+    verifyAppleIdentity: async () => ({ sub: "apple-sub" }),
+    verifyAppleTransaction: async (jws) => ({
+      originalTransactionId: "tx-refund",
+      bundleId: "studio.glidecut.mac",
+      productId: "studio.glidecut.mac.pro",
+      revocationDate: jws === "revoked-jws" ? Date.now() : undefined
+    }),
+    verifyAppleNotification: async (payload) => payload
+  });
+  const { server, url } = await listen(app);
+  try {
+    const session = await signIn(url, app);
+    const attach = (jws) => fetch(`${url}/v1/purchases/apple`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${session.accessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ signedTransaction: jws })
+    });
+    assert.equal((await attach("good-jws")).status, 200);
+    const refund = {
+      signedPayload: {
+        notificationUUID: "refund-1",
+        notificationType: "REFUND",
+        data: { signedTransactionInfo: "good-jws" }
+      }
+    };
+    assert.equal((await fetch(`${url}/v1/webhooks/apple`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(refund) })).status, 200);
+    assert.equal((await app.repository.getPurchase("tx-refund")).revoked, true);
+    const again = await attach("good-jws");
+    assert.equal(again.status, 200);
+    assert.equal((await app.repository.getPurchase("tx-refund")).revoked, true);
+    assert.equal((await attach("revoked-jws")).status, 403);
+    assert.equal((await app.repository.getPurchase("tx-refund")).revoked, true);
+    const reversed = {
+      signedPayload: {
+        notificationUUID: "refund-2",
+        notificationType: "REFUND_REVERSED",
+        data: { signedTransactionInfo: "good-jws" }
+      }
+    };
+    assert.equal((await fetch(`${url}/v1/webhooks/apple`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(reversed) })).status, 200);
+    assert.equal((await app.repository.getPurchase("tx-refund")).revoked, false);
+  } finally {
+    server.close();
+  }
+});
+
+test("R4-6 cron retry requires the CRON_SECRET bearer", async () => {
+  let calls = 0;
+  const app = testApp({
+    cronSecret: "cron-secret",
+    siwaRevoker: { ready: true, revoke: async () => { calls += 1; } }
+  });
+  await app.repository.enqueueRevokeRetry("not-valid");
+  const { server, url } = await listen(app);
+  try {
+    assert.equal((await fetch(`${url}/v1/cron/siwa-revoke-retry`)).status, 401);
+    assert.equal((await fetch(`${url}/v1/cron/siwa-revoke-retry`, { headers: { authorization: "Bearer wrong" } })).status, 401);
+    const ok = await fetch(`${url}/v1/cron/siwa-revoke-retry`, { headers: { authorization: "Bearer cron-secret" } });
+    assert.equal(ok.status, 200);
+    assert.equal(calls, 0);
+  } finally {
+    server.close();
+  }
 });
